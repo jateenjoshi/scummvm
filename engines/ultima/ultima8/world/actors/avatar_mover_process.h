@@ -100,6 +100,7 @@ public:
 		MOVE_STEP_FORWARD = 0x100000,
 		MOVE_STEP_BACK    = 0x200000,
 		MOVE_TOGGLE_CROUCH = 0x400000,
+		MOVE_PATHFIND_CURSOR = 0x800000,
 
 		MOVE_ANY_DIRECTION = MOVE_MOUSE_DIRECTION | MOVE_FORWARD | MOVE_BACK | MOVE_LEFT | MOVE_RIGHT | MOVE_UP | MOVE_DOWN
 	};
@@ -128,7 +129,7 @@ protected:
 	// Adjust the direction based on the current turn flags
 	Direction getTurnDirForTurnFlags(Direction direction, DirectionMode dirmode);
 
-	bool startPathfindingFromCursor();
+	bool startPathfindingFromCursor(bool preservePathfindFlag = false);
 
 	// attack speed limiting
 	uint32 _lastAttack;
@@ -139,6 +140,7 @@ protected:
 	MButton _mouseButton[2];
 
 	uint32 _movementFlags;
+	uint32 _nextPathfindUpdate;
 };
 
 } // End of namespace Ultima8

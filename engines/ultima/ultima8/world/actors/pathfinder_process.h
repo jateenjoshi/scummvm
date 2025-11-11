@@ -47,6 +47,8 @@ public:
 	bool loadData(Common::ReadStream *rs, uint32 version);
 	void saveData(Common::WriteStream *ws) override;
 
+	bool retarget(const Point3 &target);
+
 protected:
 	Point3 _target;
 	ObjId _targetItem;

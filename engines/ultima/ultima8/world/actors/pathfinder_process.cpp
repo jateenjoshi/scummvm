@@ -115,6 +115,27 @@ void PathfinderProcess::terminate() {
 	Process::terminate();
 }
 
+bool PathfinderProcess::retarget(const Point3 &target) {
+	Actor *actor = getActor(_itemNum);
+	if (!actor)
+		return false;
+
+	Pathfinder pf;
+	pf.init(actor);
+	pf.setTarget(target);
+
+	Std::vector<PathfindingAction> newPath;
+	if (!pf.pathfind(newPath))
+		return false;
+
+	_target = target;
+	_targetItem = 0;
+	_hitMode = false;
+	_path.swap(newPath);
+	_currentStep = 0;
+	return true;
+}
+
 void PathfinderProcess::run() {
 	Actor *actor = getActor(_itemNum);
 	assert(actor);

@@ -31,8 +31,12 @@
 namespace Ultima {
 namespace Ultima8 {
 
+// Recompute cursor-driven pathfinding at 5 Hz to keep costs manageable
+static const uint32 kPathfindRefreshMs = 200;
+
 AvatarMoverProcess::AvatarMoverProcess() : Process(),
-		_lastAttack(0), _idleTime(0), _movementFlags(0) {
+		_lastAttack(0), _idleTime(0), _movementFlags(0),
+		_nextPathfindUpdate(0) {
 	_type = 1; // CONSTANT! (type 1 = persistent)
 }
 
@@ -43,6 +47,16 @@ AvatarMoverProcess::~AvatarMoverProcess() {
 void AvatarMoverProcess::run() {
 	Actor *avatar = getControlledActor();
 	assert(avatar);
+
+	if (GAME_IS_U8 && hasMovementFlags(MOVE_PATHFIND_CURSOR)) {
+		uint32 now = g_system->getMillis();
+		if (now >= _nextPathfindUpdate) {
+			if (startPathfindingFromCursor(true))
+				_nextPathfindUpdate = now + kPathfindRefreshMs;
+			else
+				_nextPathfindUpdate = now + kPathfindRefreshMs;
+		}
+	}
 
 	// busy, so don't move
 	if (avatar->isBusy()) {
@@ -187,7 +201,7 @@ Direction AvatarMoverProcess::getTurnDirForTurnFlags(Direction direction, Direct
 	return direction;
 }
 
-bool AvatarMoverProcess::startPathfindingFromCursor() {
+bool AvatarMoverProcess::startPathfindingFromCursor(bool preservePathfindFlag) {
 	if (!GAME_IS_U8)
 		return false;
 
@@ -214,13 +228,29 @@ bool AvatarMoverProcess::startPathfindingFromCursor() {
 		return false;
 
 	Kernel *kernel = Kernel::get_instance();
-	kernel->killProcesses(avatar->getObjId(), PathfinderProcess::PATHFINDER_PROC_TYPE, true);
+	bool success = false;
 
-	Process *pfp = new PathfinderProcess(avatar, coords);
-	kernel->addProcess(pfp);
+	Process *existing = kernel->findProcess(avatar->getObjId(), PathfinderProcess::PATHFINDER_PROC_TYPE);
+	PathfinderProcess *existingPf = dynamic_cast<PathfinderProcess *>(existing);
+	if (existingPf)
+		success = existingPf->retarget(coords);
 
-	resetMovementFlags();
-	return true;
+	if (!success) {
+		kernel->killProcesses(avatar->getObjId(), PathfinderProcess::PATHFINDER_PROC_TYPE, true);
+
+		Process *pfp = new PathfinderProcess(avatar, coords);
+		kernel->addProcess(pfp);
+		success = true;
+	}
+
+	if (preservePathfindFlag) {
+		uint32 preserve = _movementFlags & MOVE_PATHFIND_CURSOR;
+		resetMovementFlags();
+		_movementFlags |= preserve;
+	} else {
+		resetMovementFlags();
+	}
+	return success;
 }
 
 void AvatarMoverProcess::onMouseDown(int button, int32 mx, int32 my) {
@@ -324,10 +354,17 @@ bool AvatarMoverProcess::onActionDown(KeybindingAction action) {
 		setMovementFlag(MOVE_TOGGLE_CROUCH);
 		break;
 	case ACTION_BEDROLL:
-		if (GAME_IS_U8)
-			handled = startPathfindingFromCursor();
-		else
+		if (GAME_IS_U8) {
+			setMovementFlag(MOVE_PATHFIND_CURSOR);
+			uint32 now = g_system->getMillis();
+			handled = startPathfindingFromCursor(true);
+			if (handled)
+				_nextPathfindUpdate = now + kPathfindRefreshMs;
+			else
+				clearMovementFlag(MOVE_PATHFIND_CURSOR);
+		} else {
 			handled = false;
+		}
 		break;
 	default:
 		handled = false;
@@ -398,6 +435,9 @@ bool AvatarMoverProcess::onActionUp(KeybindingAction action) {
 		break;
 	case ACTION_TOGGLE_CROUCH:
 		// Cleared when handled
+		break;
+	case ACTION_BEDROLL:
+		clearMovementFlag(MOVE_PATHFIND_CURSOR);
 		break;
 	default:
 		handled = false;
