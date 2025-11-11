@@ -384,11 +384,14 @@ bool AvatarMoverProcess::onActionDown(KeybindingAction action) {
 		if (GAME_IS_U8) {
 			setMovementFlag(MOVE_PATHFIND_CURSOR);
 			uint32 now = g_system->getMillis();
+			Mouse::get_instance()->setMouseCursor(Mouse::MOUSE_HAND);
 			handled = startPathfindingFromCursor(true);
 			if (handled)
 				_nextPathfindUpdate = now + kPathfindRefreshMs;
-			else
+			else {
+				Mouse::get_instance()->setMouseCursor(Mouse::MOUSE_NORMAL);
 				clearMovementFlag(MOVE_PATHFIND_CURSOR);
+			}
 		} else {
 			handled = false;
 		}
@@ -465,6 +468,7 @@ bool AvatarMoverProcess::onActionUp(KeybindingAction action) {
 		break;
 	case ACTION_AUTOWALK:
 		clearMovementFlag(MOVE_PATHFIND_CURSOR);
+		Mouse::get_instance()->setMouseCursor(Mouse::MOUSE_NORMAL);
 		break;
 	default:
 		handled = false;
