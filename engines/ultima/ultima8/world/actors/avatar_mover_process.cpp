@@ -34,6 +34,21 @@ namespace Ultima8 {
 // Recompute cursor-driven pathfinding at 5 Hz to keep costs manageable
 static const uint32 kPathfindRefreshMs = 200;
 
+static Point3 projectCursorToPlane(GameMapGump *gameMap, int32 mx, int32 my, int32 targetZ) {
+	Point3 coords;
+	Point3 cam = gameMap->GetCameraLocation();
+
+	coords.z = targetZ;
+	const int32 camDiff = cam.x - cam.y;
+	const int32 camSum = cam.x + cam.y;
+	const int32 a = 4 * mx + camDiff;
+	const int32 b = 8 * (my + targetZ - cam.z) + camSum;
+
+	coords.x = (a + b) / 2;
+	coords.y = (b - a) / 2;
+	return coords;
+}
+
 AvatarMoverProcess::AvatarMoverProcess() : Process(),
 		_lastAttack(0), _idleTime(0), _movementFlags(0),
 		_nextPathfindUpdate(0) {
@@ -216,31 +231,43 @@ bool AvatarMoverProcess::startPathfindingFromCursor(bool preservePathfindFlag) {
 	int32 mx = 0, my = 0;
 	mouse->getMouseCoords(mx, my);
 	gameMap->ScreenSpaceToGump(mx, my);
+	const int32 gumpX = mx;
+	const int32 gumpY = my;
 
 	Point3 coords;
 	ObjId objId = gameMap->TraceCoordinates(mx, my, coords);
 	Item *target = getItem(objId);
-	if (!target)
-		return false;
 
 	Actor *avatar = getControlledActor();
 	if (!avatar)
 		return false;
 
-	Kernel *kernel = Kernel::get_instance();
-	bool success = false;
+	const auto pathfindTo = [&](const Point3 &dest) -> bool {
+		Kernel *kernel = Kernel::get_instance();
+		Process *existing = kernel->findProcess(avatar->getObjId(), PathfinderProcess::PATHFINDER_PROC_TYPE);
+		bool success = false;
+		if (existing) {
+			if (auto *existingPf = dynamic_cast<PathfinderProcess *>(existing)) {
+				success = existingPf->retarget(dest);
+			}
+		}
 
-	Process *existing = kernel->findProcess(avatar->getObjId(), PathfinderProcess::PATHFINDER_PROC_TYPE);
-	PathfinderProcess *existingPf = dynamic_cast<PathfinderProcess *>(existing);
-	if (existingPf)
-		success = existingPf->retarget(coords);
+		if (!success) {
+			kernel->killProcesses(avatar->getObjId(), PathfinderProcess::PATHFINDER_PROC_TYPE, true);
+			Process *pfp = new PathfinderProcess(avatar, dest);
+			kernel->addProcess(pfp);
+			success = true;
+		}
+		return success;
+	};
+
+	bool success = false;
+	if (target && target->getShapeInfo() && target->getShapeInfo()->is_land())
+		success = pathfindTo(coords);
 
 	if (!success) {
-		kernel->killProcesses(avatar->getObjId(), PathfinderProcess::PATHFINDER_PROC_TYPE, true);
-
-		Process *pfp = new PathfinderProcess(avatar, coords);
-		kernel->addProcess(pfp);
-		success = true;
+		Point3 projected = projectCursorToPlane(gameMap, gumpX, gumpY, avatar->getLocation().z);
+		success = pathfindTo(projected);
 	}
 
 	if (preservePathfindFlag) {
