@@ -25,6 +25,8 @@
 #include "ultima/ultima8/world/actors/targeted_anim_process.h"
 #include "ultima/ultima8/world/get_object.h"
 #include "ultima/ultima8/misc/direction_util.h"
+#include "ultima/ultima8/gumps/game_map_gump.h"
+#include "ultima/ultima8/world/actors/pathfinder_process.h"
 
 namespace Ultima {
 namespace Ultima8 {
@@ -185,6 +187,42 @@ Direction AvatarMoverProcess::getTurnDirForTurnFlags(Direction direction, Direct
 	return direction;
 }
 
+bool AvatarMoverProcess::startPathfindingFromCursor() {
+	if (!GAME_IS_U8)
+		return false;
+
+	if (Ultima8Engine::get_instance()->isAvatarInStasis())
+		return false;
+
+	GameMapGump *gameMap = Ultima8Engine::get_instance()->getGameMapGump();
+	if (!gameMap)
+		return false;
+
+	Mouse *mouse = Mouse::get_instance();
+	int32 mx = 0, my = 0;
+	mouse->getMouseCoords(mx, my);
+	gameMap->ScreenSpaceToGump(mx, my);
+
+	Point3 coords;
+	ObjId objId = gameMap->TraceCoordinates(mx, my, coords);
+	Item *target = getItem(objId);
+	if (!target)
+		return false;
+
+	Actor *avatar = getControlledActor();
+	if (!avatar)
+		return false;
+
+	Kernel *kernel = Kernel::get_instance();
+	kernel->killProcesses(avatar->getObjId(), PathfinderProcess::PATHFINDER_PROC_TYPE, true);
+
+	Process *pfp = new PathfinderProcess(avatar, coords);
+	kernel->addProcess(pfp);
+
+	resetMovementFlags();
+	return true;
+}
+
 void AvatarMoverProcess::onMouseDown(int button, int32 mx, int32 my) {
 	int bid = 0;
 
@@ -284,6 +322,12 @@ bool AvatarMoverProcess::onActionDown(KeybindingAction action) {
 		break;
 	case ACTION_TOGGLE_CROUCH:
 		setMovementFlag(MOVE_TOGGLE_CROUCH);
+		break;
+	case ACTION_BEDROLL:
+		if (GAME_IS_U8)
+			handled = startPathfindingFromCursor();
+		else
+			handled = false;
 		break;
 	default:
 		handled = false;

@@ -128,6 +128,8 @@ protected:
 	// Adjust the direction based on the current turn flags
 	Direction getTurnDirForTurnFlags(Direction direction, DirectionMode dirmode);
 
+	bool startPathfindingFromCursor();
+
 	// attack speed limiting
 	uint32 _lastAttack;
 
