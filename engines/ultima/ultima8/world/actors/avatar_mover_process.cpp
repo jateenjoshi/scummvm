@@ -380,7 +380,7 @@ bool AvatarMoverProcess::onActionDown(KeybindingAction action) {
 	case ACTION_TOGGLE_CROUCH:
 		setMovementFlag(MOVE_TOGGLE_CROUCH);
 		break;
-	case ACTION_BEDROLL:
+	case ACTION_AUTOWALK:
 		if (GAME_IS_U8) {
 			setMovementFlag(MOVE_PATHFIND_CURSOR);
 			uint32 now = g_system->getMillis();
@@ -463,7 +463,7 @@ bool AvatarMoverProcess::onActionUp(KeybindingAction action) {
 	case ACTION_TOGGLE_CROUCH:
 		// Cleared when handled
 		break;
-	case ACTION_BEDROLL:
+	case ACTION_AUTOWALK:
 		clearMovementFlag(MOVE_PATHFIND_CURSOR);
 		break;
 	default:

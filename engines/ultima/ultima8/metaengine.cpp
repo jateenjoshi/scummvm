@@ -62,6 +62,7 @@ static const KeybindingRecord COMMON_KEYS[] = {
 
 static const KeybindingRecord U8_KEYS[] = {
 	{ ACTION_BEDROLL, "BEDROLL", _s("Use bedroll"), "b", nullptr },
+	{ ACTION_AUTOWALK, "AUTOWALK", _s("Auto-walk toward cursor"), nullptr, nullptr },
 	{ ACTION_BACKPACK, "BACKPACK", _s("Open backpack"), "i", "JOY_LEFT_SHOULDER" },
 	{ ACTION_KEYRING, "KEYRING", _s("Use keyring"), "k", "JOY_RIGHT_STICK" },
 	{ ACTION_MINIMAP, "MINIMAP", _s("Open minimap"), "m", "JOY_BACK" },
