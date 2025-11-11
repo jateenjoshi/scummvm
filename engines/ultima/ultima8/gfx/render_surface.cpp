@@ -989,5 +989,6 @@ void RenderSurface::PaintHighlightInvis(const Shape *s, uint32 framenum, int32 x
 		error("PaintHighlightInvis not supported for surface format: %s", _surface->format.toString().c_str());
 }
 
+
 } // End of namespace Ultima8
 } // End of namespace Ultima

@@ -28,6 +28,7 @@
 #include "ultima/ultima8/world/world.h"
 #include "ultima/ultima8/world/current_map.h"
 #include "ultima/ultima8/world/actors/main_actor.h"
+#include "ultima/ultima8/world/actors/actor.h"
 #include "ultima/ultima8/world/item_factory.h"
 #include "ultima/ultima8/world/item_sorter.h"
 #include "ultima/ultima8/world/camera_process.h"
@@ -49,14 +50,14 @@ int GameMapGump::_gridlines = 0;
 
 GameMapGump::GameMapGump() :
 	Gump(), _displayDragging(false), _displayList(0), _draggingShape(0),
-		_draggingFrame(0), _draggingFlags(0) {
+		_draggingFrame(0), _draggingFlags(0), _hoverActorId(0) {
 	_displayList = new ItemSorter(2048);
 }
 
 GameMapGump::GameMapGump(int x, int y, int width, int height) :
 		Gump(x, y, width, height, 0, FLAG_DONT_SAVE | FLAG_CORE_GUMP, LAYER_GAMEMAP),
 		_displayList(0), _displayDragging(false), _draggingShape(0), _draggingFrame(0),
-		_draggingFlags(0) {
+		_draggingFlags(0), _hoverActorId(0) {
 	// Offset the gump. We want 0,0 to be the centre
 	_dims.moveTo(-_dims.width() / 2, -_dims.height() / 2);
 
@@ -168,6 +169,9 @@ void GameMapGump::PaintThis(RenderSurface *surf, int32 lerp_factor, bool scaled)
 	}
 
 	_displayList->PaintDisplayList(surf, _highlightItems, _showFootpads, gridlines);
+	updateHoverActor();
+	if (_hoverActorId)
+		_displayList->PaintHoverHighlight(surf, _hoverActorId);
 }
 
 // Trace a click, and return ObjId
@@ -227,6 +231,35 @@ uint16 GameMapGump::TraceCoordinates(int mx, int my, Point3 &coords,
 	}
 
 	return trace;
+}
+
+void GameMapGump::updateHoverActor() {
+	_hoverActorId = 0;
+
+	if (!_displayList)
+		return;
+
+	Mouse *mouse = Mouse::get_instance();
+	if (!mouse)
+		return;
+
+	int32 mx = 0, my = 0;
+	mouse->getMouseCoords(mx, my);
+	ScreenSpaceToGump(mx, my);
+
+	if (!_dims.contains(mx, my))
+		return;
+
+	uint16 objId = _displayList->Trace(mx, my, nullptr, _highlightItems);
+	if (objId == 0 || objId == kMainActorId)
+		return;
+
+	Item *item = getItem(objId);
+	if (!item || item->hasFlags(Item::FLG_INVISIBLE))
+		return;
+
+	if (dynamic_cast<Actor *>(item))
+		_hoverActorId = objId;
 }
 
 bool GameMapGump::GetLocationOfItem(uint16 itemid, int32 &gx, int32 &gy,

@@ -106,10 +106,13 @@ protected:
 	uint32 _draggingFrame;
 	uint32 _draggingFlags;
 	Point3 _draggingPos;
+	ObjId _hoverActorId;
 
 	static bool _highlightItems;
 	static bool _showFootpads;
 	static int _gridlines;
+
+	void updateHoverActor();
 };
 
 } // End of namespace Ultima8
