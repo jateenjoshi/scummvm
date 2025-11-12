@@ -66,6 +66,7 @@ namespace Ultima {
 namespace Ultima8 {
 
 static const unsigned int BACKPACK_SHAPE = 529;
+static const int kAvatarDamageMultiplier = 20;
 
 DEFINE_RUNTIME_CLASSTYPE_CODE(Actor)
 
@@ -1183,6 +1184,9 @@ void Actor::receiveHitU8(uint16 other, Direction dir, int damage, uint16 damage_
 		getObjId(), other, damage, damage_type);
 
 	damage = calculateAttackDamage(other, damage, damage_type);
+	if (attacker && attacker->getObjId() == kMainActorId && damage > 0) {
+		damage *= kAvatarDamageMultiplier;
+	}
 
 	if (!damage) {
 		debugC(kDebugActor, "No damage.");
