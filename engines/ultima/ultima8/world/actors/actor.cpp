@@ -1281,18 +1281,25 @@ void Actor::receiveHitU8(uint16 other, Direction dir, int damage, uint16 damage_
 	if (damage && !fallingprocid &&
 		getLastAnim() != Animation::die &&
 		getLastAnim() != Animation::fallBackwards) {
-		ProcId anim1pid = doAnim(Animation::stumbleBackwards, dir);
-		ProcId anim2pid;
-		if (isInCombat())
-			// not doing this would cause you to re-draw your weapon when hit
-			anim2pid = doAnim(Animation::combatStand, dir);
-		else
-			anim2pid = doAnim(Animation::stand, dir);
-		Process *anim1proc = Kernel::get_instance()->getProcess(anim1pid);
-		Process *anim2proc = Kernel::get_instance()->getProcess(anim2pid);
-		assert(anim1proc);
-		assert(anim2proc);
-		anim2proc->waitFor(anim1proc);
+		if (_objId == kMainActorId) {
+			// Keep the Avatar responsive: skip the lengthy stumble animation and
+			// just ensure we end up in the appropriate standing pose.
+			Animation::Sequence recoverAnim = isInCombat() ? Animation::combatStand : Animation::stand;
+			doAnim(recoverAnim, dir);
+		} else {
+			ProcId anim1pid = doAnim(Animation::stumbleBackwards, dir);
+			ProcId anim2pid;
+			if (isInCombat())
+				// not doing this would cause you to re-draw your weapon when hit
+				anim2pid = doAnim(Animation::combatStand, dir);
+			else
+				anim2pid = doAnim(Animation::stand, dir);
+			Process *anim1proc = Kernel::get_instance()->getProcess(anim1pid);
+			Process *anim2proc = Kernel::get_instance()->getProcess(anim2pid);
+			assert(anim1proc);
+			assert(anim2proc);
+			anim2proc->waitFor(anim1proc);
+		}
 	}
 }
 
