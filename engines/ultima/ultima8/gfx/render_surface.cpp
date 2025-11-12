@@ -881,6 +881,133 @@ void inline paintBlendedLogic(uint8 *pixels, int32 pitch,
 	}
 }
 
+template<typename uintX>
+void inline paintOutlineLogic(uint8 *pixels, int32 pitch,
+							  const Common::Rect &clipWindow,
+							  const Graphics::PixelFormat &format,
+							  const ShapeFrame *frame, int32 x, int32 y,
+							  bool mirrored, uint32 highlight) {
+	const Graphics::Surface &src = frame->getSurface();
+	Common::Rect srcRect(0, 0, src.w, src.h);
+	Common::Rect dstRect(x, y, x, y);
+
+	if (mirrored) {
+		dstRect.right += frame->_xoff + 1;
+		dstRect.left = dstRect.right - srcRect.width();
+
+		if (dstRect.left < clipWindow.left) {
+			srcRect.right += dstRect.left - clipWindow.left;
+			dstRect.left = clipWindow.left;
+		}
+
+		if (dstRect.right > clipWindow.right) {
+			srcRect.left += dstRect.right - clipWindow.right;
+			dstRect.right = clipWindow.right;
+		}
+	} else {
+		dstRect.left -= frame->_xoff;
+		dstRect.right = dstRect.left + srcRect.width();
+
+		if (dstRect.left < clipWindow.left) {
+			srcRect.left -= dstRect.left - clipWindow.left;
+			dstRect.left = clipWindow.left;
+		}
+
+		if (dstRect.right > clipWindow.right) {
+			srcRect.right -= dstRect.right - clipWindow.right;
+			dstRect.right = clipWindow.right;
+		}
+	}
+
+	dstRect.top -= frame->_yoff;
+	dstRect.bottom = dstRect.top + srcRect.height();
+
+	if (dstRect.top < clipWindow.top) {
+		srcRect.top -= dstRect.top - clipWindow.top;
+		dstRect.top = clipWindow.top;
+	}
+
+	if (dstRect.bottom > clipWindow.bottom) {
+		srcRect.bottom -= dstRect.bottom - clipWindow.bottom;
+		dstRect.bottom = clipWindow.bottom;
+	}
+
+	const int srcStep = sizeof(uint8);
+	int dstStep = sizeof(uintX);
+
+	if (mirrored) {
+		x = dstRect.right - 1;
+		y = dstRect.top;
+		dstStep = -dstStep;
+	} else {
+		x = dstRect.left;
+		y = dstRect.top;
+	}
+
+	const int w = srcRect.width();
+	const int h = srcRect.height();
+	const int dstDelta = pitch - (w * dstStep);
+
+	const uint8 keycolor = frame->_keycolor;
+	const uint8 *srcBase = reinterpret_cast<const uint8 *>(src.getBasePtr(0, 0));
+	const int srcPitch = src.pitch;
+
+	uint8 *dstPixels = reinterpret_cast<uint8 *>(pixels + x * sizeof(uintX) + pitch * y);
+	const uint8 *srcRow = reinterpret_cast<const uint8 *>(src.getBasePtr(srcRect.left, srcRect.top));
+
+	uint8 dr, dg, db;
+	const uint8 ha = TEX32_A(highlight);
+	const uint8 hr = TEX32_R(highlight);
+	const uint8 hg = TEX32_G(highlight);
+	const uint8 hb = TEX32_B(highlight);
+	const uint32 ica = 255 - ha;
+
+	static const int dirs[8][2] = {
+		{ 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 },
+		{ 1, 1 }, { 1, -1 }, { -1, 1 }, { -1, -1 }
+	};
+
+	for (int i = 0; i < h; i++) {
+		int srcY = srcRect.top + i;
+		const uint8 *srcPixels = srcRow;
+		uint8 *dstRow = dstPixels;
+		for (int j = 0; j < w; j++) {
+			int srcX = srcRect.left + j;
+			const uint8 color = *srcPixels;
+			if (color != keycolor) {
+				bool outline = false;
+				for (const auto &dir : dirs) {
+					int nx = srcX + dir[0];
+					int ny = srcY + dir[1];
+					if (nx < 0 || ny < 0 || nx >= src.w || ny >= src.h) {
+						outline = true;
+						break;
+					}
+					const uint8 neighbor = *(srcBase + ny * srcPitch + nx * srcStep);
+					if (neighbor == keycolor) {
+						outline = true;
+						break;
+					}
+				}
+
+				if (outline) {
+					uintX *dstpix = reinterpret_cast<uintX *>(dstRow);
+					format.colorToRGB(*dstpix, dr, dg, db);
+					dr = (dr * ica + hr * ha) >> 8;
+					dg = (dg * ica + hg * ha) >> 8;
+					db = (db * ica + hb * ha) >> 8;
+					*dstpix = static_cast<uintX>(format.RGBToColor(dr, dg, db));
+				}
+			}
+
+			srcPixels += srcStep;
+			dstRow += dstStep;
+		}
+
+		srcRow += src.pitch;
+		dstPixels = dstRow + dstDelta;
+	}
+}
 } // End of anonymous namespace
 
 //
@@ -987,6 +1114,19 @@ void RenderSurface::PaintHighlightInvis(const Shape *s, uint32 framenum, int32 x
 		paintBlendedLogic<uint16>(_pixels, _pitch, _clipWindow, _surface->format, frame, x, y, mirrored, true, col32, map, xform_map);
 	else
 		error("PaintHighlightInvis not supported for surface format: %s", _surface->format.toString().c_str());
+}
+
+void RenderSurface::PaintOutline(const Shape *s, uint32 framenum, int32 x, int32 y, bool mirrored, uint32 col32) {
+	const ShapeFrame *frame = s->getFrame(framenum);
+	if (!frame)
+		return;
+
+	if (_surface->format.bytesPerPixel == 4)
+		paintOutlineLogic<uint32>(_pixels, _pitch, _clipWindow, _surface->format, frame, x, y, mirrored, col32);
+	else if (_surface->format.bytesPerPixel == 2)
+		paintOutlineLogic<uint16>(_pixels, _pitch, _clipWindow, _surface->format, frame, x, y, mirrored, col32);
+	else
+		error("PaintOutline not supported for surface format: %s", _surface->format.toString().c_str());
 }
 
 

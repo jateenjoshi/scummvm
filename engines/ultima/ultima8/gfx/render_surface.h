@@ -162,6 +162,9 @@ public:
 	//! Paint a Invisible Highlighted Shape of using the 32 Bit Colour col32 (0xAARRGGBB Alpha is blend level)
 	void PaintHighlightInvis(const Shape *s, uint32 frame, int32 x, int32 y, bool trans, bool mirrored, uint32 col32);
 
+	//! Paint only an outline around the visible pixels of the Shape using col32
+	void PaintOutline(const Shape *s, uint32 frame, int32 x, int32 y, bool mirrored, uint32 col32);
+
 	//
 	// Basic Texture Blitting
 	//

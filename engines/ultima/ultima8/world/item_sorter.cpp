@@ -401,13 +401,12 @@ void ItemSorter::PaintHoverHighlight(RenderSurface *surf, uint16 itemId, uint32 
 	if (!itemId || !surf)
 		return;
 
-	SortItem *end = nullptr;
-	for (SortItem *si = _items; si != end; si = si->_next) {
+	for (SortItem *si = _items; si != nullptr; si = si->_next) {
 		if (si->_itemNum == itemId) {
 			if (color == 0)
 				color = HOVER_OUTLINE_COLOR;
-			surf->PaintHighlightInvis(si->_shape, si->_frame, si->_sxBot, si->_syBot,
-			                          si->_trans, (si->_flags & Item::FLG_FLIPPED) != 0, color);
+			surf->PaintOutline(si->_shape, si->_frame, si->_sxBot, si->_syBot,
+			                   (si->_flags & Item::FLG_FLIPPED) != 0, color);
 			return;
 		}
 	}
