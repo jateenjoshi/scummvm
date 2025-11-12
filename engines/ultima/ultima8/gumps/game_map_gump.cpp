@@ -43,20 +43,27 @@ namespace Ultima8 {
 
 DEFINE_RUNTIME_CLASSTYPE_CODE(GameMapGump)
 
+static const int kCameraSmoothFactor = 80;   // lower = more smoothing (0-256)
+static const int kCameraSnapDistance = 2048; // snap if camera jumps farther
+
 bool GameMapGump::_highlightItems = false;
 bool GameMapGump::_showFootpads = false;
 int GameMapGump::_gridlines = 0;
+int32 GameMapGump::_smoothedCameraX = 0;
+int32 GameMapGump::_smoothedCameraY = 0;
+int32 GameMapGump::_smoothedCameraZ = 0;
+bool GameMapGump::_smoothedCameraValid = false;
 
 GameMapGump::GameMapGump() :
 	Gump(), _displayDragging(false), _displayList(0), _draggingShape(0),
-		_draggingFrame(0), _draggingFlags(0) {
+		_draggingFrame(0), _draggingFlags(0), _hoverActorId(0) {
 	_displayList = new ItemSorter(2048);
 }
 
 GameMapGump::GameMapGump(int x, int y, int width, int height) :
 		Gump(x, y, width, height, 0, FLAG_DONT_SAVE | FLAG_CORE_GUMP, LAYER_GAMEMAP),
 		_displayList(0), _displayDragging(false), _draggingShape(0), _draggingFrame(0),
-		_draggingFlags(0) {
+		_draggingFlags(0), _hoverActorId(0) {
 	// Offset the gump. We want 0,0 to be the centre
 	_dims.moveTo(-_dims.width() / 2, -_dims.height() / 2);
 
@@ -69,10 +76,42 @@ GameMapGump::~GameMapGump() {
 
 Point3 GameMapGump::GetCameraLocation(int lerp_factor) {
 	CameraProcess *camera = CameraProcess::GetCameraProcess();
+	Point3 target;
 	if (camera) {
-		return camera->GetLerped(lerp_factor);
+		target = camera->GetLerped(lerp_factor);
+	} else {
+		target = CameraProcess::GetCameraLocation();
 	}
-	return CameraProcess::GetCameraLocation();
+
+	if (!_smoothedCameraValid) {
+		_smoothedCameraX = target.x;
+		_smoothedCameraY = target.y;
+		_smoothedCameraZ = target.z;
+		_smoothedCameraValid = true;
+		return target;
+	}
+
+	int dx = target.x - _smoothedCameraX;
+	int dy = target.y - _smoothedCameraY;
+	int dz = target.z - _smoothedCameraZ;
+	int maxDelta = MAX(MAX(ABS(dx), ABS(dy)), ABS(dz));
+
+	if (maxDelta > kCameraSnapDistance || kCameraSmoothFactor >= 256) {
+		_smoothedCameraX = target.x;
+		_smoothedCameraY = target.y;
+		_smoothedCameraZ = target.z;
+	} else if (kCameraSmoothFactor <= 0) {
+		// No smoothing requested
+		_smoothedCameraX = target.x;
+		_smoothedCameraY = target.y;
+		_smoothedCameraZ = target.z;
+	} else {
+		_smoothedCameraX += (dx * kCameraSmoothFactor) >> 8;
+		_smoothedCameraY += (dy * kCameraSmoothFactor) >> 8;
+		_smoothedCameraZ += (dz * kCameraSmoothFactor) >> 8;
+	}
+
+	return Point3(_smoothedCameraX, _smoothedCameraY, _smoothedCameraZ);
 }
 
 void GameMapGump::PaintThis(RenderSurface *surf, int32 lerp_factor, bool scaled) {
@@ -168,6 +207,9 @@ void GameMapGump::PaintThis(RenderSurface *surf, int32 lerp_factor, bool scaled)
 	}
 
 	_displayList->PaintDisplayList(surf, _highlightItems, _showFootpads, gridlines);
+	updateHoverActor();
+	if (_hoverActorId)
+		_displayList->PaintHoverHighlight(surf, _hoverActorId);
 }
 
 // Trace a click, and return ObjId
@@ -227,6 +269,35 @@ uint16 GameMapGump::TraceCoordinates(int mx, int my, Point3 &coords,
 	}
 
 	return trace;
+}
+
+void GameMapGump::updateHoverActor() {
+	_hoverActorId = 0;
+
+	if (!_displayList)
+		return;
+
+	Mouse *mouse = Mouse::get_instance();
+	if (!mouse)
+		return;
+
+	int32 mx = 0, my = 0;
+	mouse->getMouseCoords(mx, my);
+	ScreenSpaceToGump(mx, my);
+
+	if (!_dims.contains(mx, my))
+		return;
+
+	uint16 objId = _displayList->Trace(mx, my, nullptr, _highlightItems);
+	if (objId == 0 || objId == kMainActorId)
+		return;
+
+	Item *item = getItem(objId);
+	if (!item || item->hasFlags(Item::FLG_INVISIBLE))
+		return;
+
+	if (dynamic_cast<Actor *>(item))
+		_hoverActorId = objId;
 }
 
 bool GameMapGump::GetLocationOfItem(uint16 itemid, int32 &gx, int32 &gy,
@@ -606,6 +677,9 @@ void GameMapGump::RenderSurfaceChanged() {
 
 	// Offset the gump. We want 0,0 to be the centre
 	_dims.moveTo(-_dims.width() / 2, -_dims.height() / 2);
+
+	_smoothedCameraValid = false;
+	_smoothedCameraX = _smoothedCameraY = _smoothedCameraZ = 0;
 
 	Gump::RenderSurfaceChanged();
 }

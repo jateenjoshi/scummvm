@@ -62,6 +62,7 @@ public:
 
 	// Finishes the display list and Paints
 	void PaintDisplayList(RenderSurface *surf, bool item_highlight = false, bool showFootpads = false, int gridlines = 0);
+	void PaintHoverHighlight(RenderSurface *surf, uint16 itemId, uint32 color = 0);
 
 	// Trace and find an object. Returns objid.
 	// If face is non-NULL, also return the face of the 3d bbox (x,y) is on

@@ -44,6 +44,7 @@ namespace Ultima8 {
 
 static const uint32 TRANSPARENT_COLOR = TEX32_PACK_RGBA(0x7F, 0x00, 0x00, 0x7F);
 static const uint32 HIGHLIGHT_COLOR = TEX32_PACK_RGBA(0xFF, 0xFF, 0x00, 0x1F);
+static const uint32 HOVER_OUTLINE_COLOR = TEX32_PACK_RGBA(0x00, 0xFF, 0x00, 0xC0);
 
 ItemSorter::ItemSorter(int capacity) :
 	_shapes(nullptr), _clipWindow(0, 0, 0, 0), _items(nullptr), _itemsTail(nullptr),
@@ -392,6 +393,21 @@ void ItemSorter::PaintDisplayList(RenderSurface *surf, bool item_highlight, bool
 			it = it->_next;
 		}
 
+	}
+}
+
+void ItemSorter::PaintHoverHighlight(RenderSurface *surf, uint16 itemId, uint32 color) {
+	if (!surf || !itemId)
+		return;
+
+	for (SortItem *si = _items; si; si = si->_next) {
+		if (si->_itemNum == itemId) {
+			if (color == 0)
+				color = HOVER_OUTLINE_COLOR;
+			surf->PaintHighlightInvis(si->_shape, si->_frame, si->_sxBot, si->_syBot,
+			                          si->_trans, (si->_flags & Item::FLG_FLIPPED) != 0, color);
+			return;
+		}
 	}
 }
 
