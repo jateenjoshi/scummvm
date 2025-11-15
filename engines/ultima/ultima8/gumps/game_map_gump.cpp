@@ -276,6 +276,14 @@ Gump *GameMapGump::onMouseDown(int button, int32 mx, int32 my) {
 	AvatarMoverProcess *amp = Ultima8Engine::get_instance()->getAvatarMoverProcess();
 	if (button == Mouse::BUTTON_RIGHT || button == Mouse::BUTTON_LEFT) {
 		amp->onMouseDown(button, sx, sy);
+
+		if (button == Mouse::BUTTON_LEFT && amp && amp->isCombatChordActive()) {
+			uint16 objID = TraceObjId(mx, my);
+			Actor *actor = dynamic_cast<Actor *>(getItem(objID));
+			if (actor && actor->getObjId() != kMainActorId) {
+				amp->startChordAttack(actor->getObjId());
+			}
+		}
 	}
 
 	if (button == Mouse::BUTTON_LEFT || button == Mouse::BUTTON_RIGHT ||

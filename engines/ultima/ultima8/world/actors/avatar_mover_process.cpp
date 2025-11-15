@@ -51,7 +51,7 @@ static Point3 projectCursorToPlane(GameMapGump *gameMap, int32 mx, int32 my, int
 
 AvatarMoverProcess::AvatarMoverProcess() : Process(),
 		_lastAttack(0), _idleTime(0), _movementFlags(0),
-		_nextPathfindUpdate(0) {
+		_nextPathfindUpdate(0), _combatChordActive(false) {
 	_type = 1; // CONSTANT! (type 1 = persistent)
 }
 
@@ -380,6 +380,11 @@ bool AvatarMoverProcess::onActionDown(KeybindingAction action) {
 	case ACTION_TOGGLE_CROUCH:
 		setMovementFlag(MOVE_TOGGLE_CROUCH);
 		break;
+	case ACTION_COMBAT:
+		_combatChordActive = true;
+		// Let engine handle normal combat toggling as well
+		handled = false;
+		break;
 	case ACTION_AUTOWALK:
 		if (GAME_IS_U8) {
 			setMovementFlag(MOVE_PATHFIND_CURSOR);
@@ -465,6 +470,10 @@ bool AvatarMoverProcess::onActionUp(KeybindingAction action) {
 		break;
 	case ACTION_TOGGLE_CROUCH:
 		// Cleared when handled
+		break;
+	case ACTION_COMBAT:
+		_combatChordActive = false;
+		stopChordAttack();
 		break;
 	case ACTION_AUTOWALK:
 		clearMovementFlag(MOVE_PATHFIND_CURSOR);

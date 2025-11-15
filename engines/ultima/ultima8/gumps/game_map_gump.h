@@ -98,6 +98,10 @@ public:
 		_gridlines = gridlines;
 	}
 
+	ObjId getHoverActorId() const {
+		return _hoverActorId;
+	}
+
 	void        RenderSurfaceChanged() override;
 
 protected:
@@ -106,6 +110,7 @@ protected:
 	uint32 _draggingFrame;
 	uint32 _draggingFlags;
 	Point3 _draggingPos;
+	ObjId _hoverActorId;
 
 	static bool _highlightItems;
 	static bool _showFootpads;

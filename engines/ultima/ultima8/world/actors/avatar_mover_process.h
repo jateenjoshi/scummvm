@@ -62,6 +62,11 @@ public:
 	}
 	void onMouseDown(int button, int32 mx, int32 my);
 	void onMouseUp(int button);
+	bool isCombatChordActive() const {
+		return _combatChordActive;
+	}
+	virtual void startChordAttack(ObjId) {}
+	virtual void stopChordAttack() {}
 
 	// Return true if handled, false if not.
 	bool onActionDown(KeybindingAction action);
@@ -141,6 +146,7 @@ protected:
 
 	uint32 _movementFlags;
 	uint32 _nextPathfindUpdate;
+	bool _combatChordActive;
 };
 
 } // End of namespace Ultima8

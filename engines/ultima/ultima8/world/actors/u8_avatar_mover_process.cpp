@@ -27,6 +27,7 @@
 #include "ultima/ultima8/kernel/kernel.h"
 #include "ultima/ultima8/world/actors/targeted_anim_process.h"
 #include "ultima/ultima8/world/actors/avatar_gravity_process.h"
+#include "ultima/ultima8/world/actors/pathfinder_process.h"
 #include "ultima/ultima8/audio/music_process.h"
 #include "ultima/ultima8/world/get_object.h"
 #include "ultima/ultima8/misc/direction_util.h"
@@ -37,7 +38,7 @@ namespace Ultima8 {
 DEFINE_RUNTIME_CLASSTYPE_CODE(U8AvatarMoverProcess)
 
 U8AvatarMoverProcess::U8AvatarMoverProcess() : AvatarMoverProcess(),
-		_lastHeadShakeAnim(Animation::lookLeft) {
+		_lastHeadShakeAnim(Animation::lookLeft), _chordAttackTarget(0) {
 }
 
 
@@ -94,6 +95,9 @@ void U8AvatarMoverProcess::handleCombatMode() {
 	Animation::Sequence lastanim = avatar->getLastAnim();
 	Direction direction = avatar->getDir();
 	bool stasis = Ultima8Engine::get_instance()->isAvatarInStasis();
+
+	if (updateChordAttack())
+		return;
 
 	unsigned int mouselength = mouse->getMouseLength();
 	Direction mousedir = mouse->getMouseDirectionWorld();
@@ -334,6 +338,9 @@ void U8AvatarMoverProcess::handleNormalMode() {
 	Direction direction = avatar->getDir();
 	bool stasis = Ultima8Engine::get_instance()->isAvatarInStasis();
 	bool combatRun = avatar->hasActorFlags(Actor::ACT_COMBATRUN);
+
+	if (updateChordAttack())
+		return;
 
 	unsigned int mouselength = mouse->getMouseLength();
 	Direction mousedir = mouse->getMouseDirectionWorld();
@@ -776,6 +783,75 @@ void U8AvatarMoverProcess::jump(Animation::Sequence action, Direction direction)
 	} else {
 		waitFor(avatar->doAnim(Animation::jump, direction));
 	}
+}
+
+void U8AvatarMoverProcess::startChordAttack(ObjId target) {
+	_chordAttackTarget = target;
+	pathfindToChordTarget();
+}
+
+void U8AvatarMoverProcess::stopChordAttack() {
+	_chordAttackTarget = 0;
+}
+
+void U8AvatarMoverProcess::pathfindToChordTarget() {
+	if (!_chordAttackTarget)
+		return;
+
+	MainActor *avatar = getMainActor();
+	if (!avatar)
+		return;
+
+	Kernel *kernel = Kernel::get_instance();
+	kernel->killProcesses(avatar->getObjId(), PathfinderProcess::PATHFINDER_PROC_TYPE, true);
+	Process *pf = new PathfinderProcess(avatar, _chordAttackTarget, true);
+	kernel->addProcess(pf);
+}
+
+bool U8AvatarMoverProcess::updateChordAttack() {
+	if (!_chordAttackTarget)
+		return false;
+
+	bool chordHeld = isCombatChordActive() && _mouseButton[0].isState(MBS_DOWN);
+	GameMapGump *gameMap = Ultima8Engine::get_instance()->getGameMapGump();
+	if (!chordHeld || !gameMap || gameMap->getHoverActorId() != _chordAttackTarget) {
+		stopChordAttack();
+		return false;
+	}
+
+	MainActor *avatar = getMainActor();
+	Actor *target = dynamic_cast<Actor *>(getItem(_chordAttackTarget));
+	if (!avatar || !target || target->isDead()) {
+		stopChordAttack();
+		return false;
+	}
+
+	if (avatar->hasActorFlags(Actor::ACT_PATHFINDING) || avatar->isBusy())
+		return true;
+
+	if (!avatar->canReach(target, 128)) {
+		pathfindToChordTarget();
+		return true;
+	}
+
+	if (!avatar->isInCombat())
+		avatar->toggleInCombat();
+
+	Direction dir = avatar->getDirToItemCentre(*target);
+	if (checkTurn(dir, false))
+		return true;
+
+	if (!canAttack())
+		return true;
+
+	waitFor(avatar->doAnim(Animation::attack, dir));
+	_lastAttack = Kernel::get_instance()->getFrameNum();
+
+	Common::RandomSource &rs = Ultima8Engine::get_instance()->getRandomSource();
+	avatar->accumulateStr(rs.getRandomNumberRng(1, 2));
+	avatar->accumulateDex(rs.getRandomNumberRng(2, 3));
+
+	return true;
 }
 
 bool U8AvatarMoverProcess::canAttack() {

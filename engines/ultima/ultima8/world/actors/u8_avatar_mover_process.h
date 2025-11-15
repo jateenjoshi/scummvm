@@ -48,12 +48,17 @@ protected:
 	void handleCombatMode() override;
 	void handleNormalMode() override;
 	bool canAttack();
+	void startChordAttack(ObjId target) override;
+	void stopChordAttack() override;
 
 	void step(Animation::Sequence action, Direction direction, bool adjusted = false);
 	void jump(Animation::Sequence action, Direction direction);
+	bool updateChordAttack();
+	void pathfindToChordTarget();
 
 private:
 	Animation::Sequence _lastHeadShakeAnim;
+	ObjId _chordAttackTarget = 0;
 
 };
 
