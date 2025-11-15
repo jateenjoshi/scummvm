@@ -131,6 +131,7 @@ private:
 	int32 _targetOffGroundLeft;
 	bool _firstStep, _flipped;
 	uint32 _shapeFrame;
+	int32 _speedScale;
 
 	// status flags
 	bool _done;

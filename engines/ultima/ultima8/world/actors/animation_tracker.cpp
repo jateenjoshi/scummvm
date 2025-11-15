@@ -42,13 +42,15 @@ namespace Ultima8 {
 static const int watchactor = WATCHACTOR;
 #endif
 
+static const int kAvatarMoveSpeedScale = 1200;
+
 AnimationTracker::AnimationTracker() : _firstFrame(true), _done(false),
 	_blocked(false), _unsupported(false), _hitObject(0), _mode(NormalMode),
 	_actor(0), _dir(dir_north), _animAction(nullptr),
 	_prev(), _curr(), _start(),
 	_targetDx(0), _targetDy(0), _targetDz(0), _targetOffGroundLeft(0),
 	_firstStep(false), _shapeFrame(0), _currentFrame(0), _startFrame(0),
-	_endFrame(0), _flipped(false) {
+	_endFrame(0), _flipped(false), _speedScale(256) {
 }
 
 AnimationTracker::~AnimationTracker() {
@@ -74,6 +76,10 @@ bool AnimationTracker::init(const Actor *actor, Animation::Sequence action,
 	}
 
 	_dir = dir;
+	_speedScale = 10000;
+	if (actor->getObjId() == kMainActorId &&
+			(action == Animation::run || action == Animation::walk || action == Animation::step))
+		_speedScale = kAvatarMoveSpeedScale;
 
 	if (state == 0) {
 		_animAction->getAnimRange(actor, _dir, _startFrame, _endFrame);
@@ -152,6 +158,8 @@ void AnimationTracker::evaluateMaxAnimTravel(int32 &max_endx, int32 &max_endy, D
 		// determine movement for this frame
 		int32 dx = 4 * Direction_XFactor(dir) * f._deltaDir;
 		int32 dy = 4 * Direction_YFactor(dir) * f._deltaDir;
+		dx = (dx * _speedScale) >> 8;
+		dy = (dy * _speedScale) >> 8;
 		max_endx += dx;
 		max_endy += dy;
 		testframe = getNextFrame(testframe);
@@ -206,6 +214,9 @@ bool AnimationTracker::step() {
 	int32 dx = 4 * Direction_XFactor(movedir) * f._deltaDir;
 	int32 dy = 4 * Direction_YFactor(movedir) * f._deltaDir;
 	int32 dz = f._deltaZ;
+	dx = (dx * _speedScale) >> 8;
+	dy = (dy * _speedScale) >> 8;
+	dz = (dz * _speedScale) >> 8;
 
 	if (_mode == TargetMode && !f.is_onground()) {
 		dx += _targetDx / _targetOffGroundLeft;
