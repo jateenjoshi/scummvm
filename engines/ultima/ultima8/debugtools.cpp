@@ -35,6 +35,7 @@
 #include "ultima/ultima8/world/actors/quick_avatar_mover_process.h"
 #include "ultima/ultima8/world/get_object.h"
 #include "ultima/ultima8/world/item.h"
+#include "ultima/ultima8/world/item_factory.h"
 #include "ultima/ultima8/misc/debugger.h"
 
 namespace Ultima {
@@ -43,11 +44,62 @@ namespace Ultima8 {
 typedef struct ImGuiState {
 	bool _itemStatsWindow = false;
 	bool _paletteWindow = false;
+	bool _spawnerWindow = false;
 	uint32 _targetItemId = kMainActorId;
 	ObjId _targetGumpId = 0;
+	int _spawnShape = 0;
+	int _spawnFrame = 0;
+	int _spawnQuality = 0;
+	int _spawnCount = 1;
+	bool _spawnInBackpack = true;
+	Common::String _spawnStatus;
 } ImGuiState;
 
 ImGuiState *_state = nullptr;
+
+static bool spawnItemForAvatar(uint32 shape, uint32 frame, uint16 quality,
+		bool spawnInBackpack, Common::String &statusMsg) {
+	Ultima8Engine *engine = Ultima8Engine::get_instance();
+	if (!engine->areCheatsEnabled()) {
+		statusMsg = "Cheats are disabled";
+		return false;
+	}
+
+	MainActor *avatar = getMainActor();
+	if (!avatar) {
+		statusMsg = "Avatar not available";
+		return false;
+	}
+
+	Item *item = ItemFactory::createItem(shape, frame, quality, 0, 0,
+			avatar->getMapNum(), 0, true);
+	if (!item) {
+		statusMsg = Common::String::format("Failed to create shape %u", shape);
+		return false;
+	}
+
+	if (spawnInBackpack) {
+		Container *backpack = getContainer(avatar->getEquip(7));
+		if (!backpack) {
+			delete item;
+			statusMsg = "Avatar has no backpack";
+			return false;
+		}
+		if (!item->moveToContainer(backpack, false)) {
+			delete item;
+			statusMsg = "Backpack cannot accept the item";
+			return false;
+		}
+		item->randomGumpLocation();
+	} else {
+		Point3 location = avatar->getLocation();
+		item->setMapNum(avatar->getMapNum());
+		item->move(location.x, location.y, location.z);
+	}
+
+	engine->makeCheater();
+	return true;
+}
 
 void showItemStats() {
 	if (!_state->_itemStatsWindow)
@@ -352,6 +404,68 @@ static void showPalette() {
 	ImGui::End();
 }
 
+static void showItemSpawner() {
+	if (!_state->_spawnerWindow)
+		return;
+
+	ImGui::SetNextWindowSize(ImVec2(320, 260), ImGuiCond_FirstUseEver);
+
+	if (ImGui::Begin("Item Spawner", &_state->_spawnerWindow)) {
+		Ultima8Engine *engine = Ultima8Engine::get_instance();
+		bool cheatsEnabled = engine->areCheatsEnabled();
+
+		if (!cheatsEnabled) {
+			ImGui::TextColored(ImVec4(0.9f, 0.4f, 0.4f, 1.0f), "Cheat mode is disabled.");
+			ImGui::Text("Toggle it from the ImGui Toggles menu or via Cheat::toggle.");
+		}
+
+		ImGui::SeparatorText("Parameters");
+		ImGui::InputInt("Shape", &_state->_spawnShape);
+		if (_state->_spawnShape < 0)
+			_state->_spawnShape = 0;
+		ImGui::InputInt("Frame", &_state->_spawnFrame);
+		if (_state->_spawnFrame < 0)
+			_state->_spawnFrame = 0;
+		ImGui::InputInt("Quality", &_state->_spawnQuality);
+		if (_state->_spawnQuality < 0)
+			_state->_spawnQuality = 0;
+		ImGui::InputInt("Count", &_state->_spawnCount);
+		if (_state->_spawnCount < 1)
+			_state->_spawnCount = 1;
+		ImGui::Checkbox("Place item(s) in backpack", &_state->_spawnInBackpack);
+
+		ImGui::Spacing();
+		if (!cheatsEnabled)
+			ImGui::BeginDisabled();
+		if (ImGui::Button("Spawn Items")) {
+			uint32 shape = static_cast<uint32>(_state->_spawnShape);
+			uint32 frame = static_cast<uint32>(_state->_spawnFrame);
+			uint16 quality = static_cast<uint16>(_state->_spawnQuality & 0xFFFF);
+			int spawnCount = _state->_spawnCount;
+			bool allSpawned = true;
+			for (int i = 0; i < spawnCount; ++i) {
+				if (!spawnItemForAvatar(shape, frame, quality, _state->_spawnInBackpack, _state->_spawnStatus)) {
+					allSpawned = false;
+					break;
+				}
+			}
+			if (allSpawned) {
+				_state->_spawnStatus = Common::String::format(
+					"Spawned %d item(s) of shape %u", spawnCount, shape);
+			}
+		}
+		if (!cheatsEnabled)
+			ImGui::EndDisabled();
+
+		if (!_state->_spawnStatus.empty()) {
+			ImGui::Spacing();
+			ImGui::TextWrapped("%s", _state->_spawnStatus.c_str());
+		}
+	}
+
+	ImGui::End();
+}
+
 void onImGuiInit() {
 	_state = new ImGuiState();
 }
@@ -372,9 +486,10 @@ void onImGuiRender() {
 
 	if (ImGui::BeginMainMenuBar()) {
 		if (ImGui::BeginMenu("Toggles")) {
-			if (ImGui::MenuItem("Cheats", NULL, engine->areCheatsEnabled())) {
-				bool flag = engine->areCheatsEnabled();
-				engine->setCheatMode(!flag);
+			bool cheatsEnabled = engine->areCheatsEnabled();
+			if (ImGui::MenuItem("Cheats", NULL, cheatsEnabled)) {
+				engine->setCheatMode(!cheatsEnabled);
+				cheatsEnabled = !cheatsEnabled;
 			}
 			if (ImGui::MenuItem("Editor Items", NULL, engine->isShowEditorItems())) {
 				bool flag = engine->isShowEditorItems();
@@ -411,11 +526,20 @@ void onImGuiRender() {
 				bool flag = QuickAvatarMoverProcess::isEnabled();
 				QuickAvatarMoverProcess::setEnabled(!flag);
 			}
+			if (!cheatsEnabled)
+				ImGui::BeginDisabled();
+			bool waterWalk = engine->avatarWalksOnWater();
+			if (ImGui::MenuItem("Avatar Water Walk", NULL, waterWalk)) {
+				engine->setAvatarWalkOnWater(!waterWalk);
+			}
+			if (!cheatsEnabled)
+				ImGui::EndDisabled();
 			ImGui::EndMenu();
 		}
 		if (ImGui::BeginMenu("View")) {
 			ImGui::MenuItem("Item Stats", NULL, &_state->_itemStatsWindow);
 			ImGui::MenuItem("Palette", NULL, &_state->_paletteWindow);
+			ImGui::MenuItem("Item Spawner", NULL, &_state->_spawnerWindow);
 			ImGui::EndMenu();
 		}
 		ImGui::EndMainMenuBar();
@@ -423,6 +547,7 @@ void onImGuiRender() {
 
 	showItemStats();
 	showPalette();
+	showItemSpawner();
 }
 
 void onImGuiCleanup() {
@@ -432,4 +557,3 @@ void onImGuiCleanup() {
 
 } // End of namespace Ultima8
 } // End of namespace Ultima
-

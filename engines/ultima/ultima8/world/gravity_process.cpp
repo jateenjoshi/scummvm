@@ -181,7 +181,10 @@ void GravityProcess::run() {
 				_itemNum, Kernel::get_instance()->getFrameNum(), hititem->getObjId());
 #endif
 
-			if (GAME_IS_U8 && (!hititem->getShapeInfo()->is_land() || _zSpeed < -2 * _gravity)) {
+			const ShapeInfo *hitShape = hititem->getShapeInfo();
+			const bool avatarWaterWalk = (_itemNum == kMainActorId && Ultima8Engine::get_instance()->avatarWalksOnWater() &&
+			                              hitShape && hitShape->is_sea());
+			if (GAME_IS_U8 && ((!(hitShape && hitShape->is_land()) && !avatarWaterWalk) || _zSpeed < -2 * _gravity)) {
 				// Bounce!
 				termFlag = false;
 #ifdef BOUNCE_DIAG
@@ -209,7 +212,7 @@ void GravityProcess::run() {
 				_xSpeed += static_cast<int>(cos(heading_r) *
 				                           static_cast<double>(approx_v));
 
-				if (hititem->getShapeInfo()->is_land()) {
+				if ((hitShape && hitShape->is_land()) || avatarWaterWalk) {
 					// Bouncing off land; this bounce approximates what's
 					// seen in the original U8 when the key thrown by
 					// Kilandra's daughters ghost lands on the grass.

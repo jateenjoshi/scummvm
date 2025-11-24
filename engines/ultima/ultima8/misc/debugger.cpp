@@ -89,6 +89,7 @@ Debugger::Debugger() : GUI::Debugger() {
 	registerCmd("Cheat::toggleInvincibility", WRAP_METHOD(Debugger, cmdInvincibility));
 	registerCmd("Cheat::items", WRAP_METHOD(Debugger, cmdCheatItems));
 	registerCmd("Cheat::equip", WRAP_METHOD(Debugger, cmdCheatEquip));
+	registerCmd("Cheat::waterWalk", WRAP_METHOD(Debugger, cmdCheatWaterWalk));
 	registerCmd("Cheat::hackMover", WRAP_METHOD(Debugger, cmdHackMover));
 
 	registerCmd("GameMapGump::toggleHighlightItems", WRAP_METHOD(Debugger, cmdHighlightItems));
@@ -585,6 +586,32 @@ bool Debugger::cmdCheatEquip(int argc, const char **argv) {
 	av->setEquip(item, false);
 
 	return false;
+}
+
+bool Debugger::cmdCheatWaterWalk(int argc, const char **argv) {
+	if (!Ultima8Engine::get_instance()->areCheatsEnabled()) {
+		debugPrintf("Cheats are disabled\n");
+		return true;
+	}
+
+	Ultima8Engine *engine = Ultima8Engine::get_instance();
+	bool enable = !engine->avatarWalksOnWater();
+
+	if (argc > 2) {
+		debugPrintf("Usage: %s [on|off]\n", argv[0]);
+		return true;
+	}
+
+	if (argc > 1) {
+		if (scumm_stricmp(argv[1], "on") == 0 || scumm_stricmp(argv[1], "true") == 0)
+			enable = true;
+		else if (scumm_stricmp(argv[1], "off") == 0 || scumm_stricmp(argv[1], "false") == 0)
+			enable = false;
+	}
+
+	engine->setAvatarWalkOnWater(enable);
+	debugPrintf("Avatar water walk = %s\n", strBool(engine->avatarWalksOnWater()));
+	return true;
 }
 
 bool Debugger::cmdHeal(int argc, const char **argv) {

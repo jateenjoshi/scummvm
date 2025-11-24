@@ -126,6 +126,7 @@ private:
 	int32 _timeOffset;
 	bool _hasCheated;
 	bool _cheatsEnabled;
+	bool _avatarWalkOnWater;
 	unsigned int _inversion;
 	bool _crusaderTeleporting; //!< Flag used by the usecode to know if Crusader is currently teleporting
 	uint32 _moveKeyFrame; //!< An imperfect way for the Crusader usecode to stop remote camera viewing.
@@ -370,6 +371,16 @@ public:
 	}
 	void makeCheater() {
 		_hasCheated = true;
+	}
+	bool avatarWalksOnWater() const {
+		return _avatarWalkOnWater;
+	}
+	void setAvatarWalkOnWater(bool enabled) {
+		if (_avatarWalkOnWater == enabled)
+			return;
+		if (enabled)
+			_hasCheated = true;
+		_avatarWalkOnWater = enabled;
 	}
 	bool isInterpolationEnabled() const {
 		return _interpolate;

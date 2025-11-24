@@ -27,6 +27,8 @@
 #include "ultima/ultima8/misc/direction_util.h"
 #include "ultima/ultima8/gumps/game_map_gump.h"
 #include "ultima/ultima8/world/actors/pathfinder_process.h"
+#include "ultima/ultima8/ultima8.h"
+#include "ultima/ultima8/gfx/shape_info.h"
 
 namespace Ultima {
 namespace Ultima8 {
@@ -47,6 +49,14 @@ static Point3 projectCursorToPlane(GameMapGump *gameMap, int32 mx, int32 my, int
 	coords.x = (a + b) / 2;
 	coords.y = (b - a) / 2;
 	return coords;
+}
+
+static bool isAvatarWalkableSurface(const ShapeInfo *si) {
+	if (!si)
+		return false;
+	if (si->is_land())
+		return true;
+	return Ultima8Engine::get_instance()->avatarWalksOnWater() && si->is_sea();
 }
 
 AvatarMoverProcess::AvatarMoverProcess() : Process(),
@@ -262,7 +272,7 @@ bool AvatarMoverProcess::startPathfindingFromCursor(bool preservePathfindFlag) {
 	};
 
 	bool success = false;
-	if (target && target->getShapeInfo() && target->getShapeInfo()->is_land())
+	if (target && isAvatarWalkableSurface(target->getShapeInfo()))
 		success = pathfindTo(coords);
 
 	if (!success) {

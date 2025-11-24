@@ -76,7 +76,7 @@ Actor::Actor() : _strength(0), _dexterity(0), _intelligence(0),
 		_homeX(0), _homeY(0), _homeZ(0), _currentActivityNo(0),
 		_lastActivityNo(0), _activeWeapon(0), _lastTickWasHit(0),
 		_attackMoveStartFrame(0), _attackMoveTimeout(0),
-		_attackMoveDodgeFactor(1), _attackAimFlag(false) {
+		_attackMoveDodgeFactor(1), _attackAimFlag(false), _initHitPoints(0) {
 	_defaultActivity[0] = 0;
 	_defaultActivity[1] = 0;
 	_defaultActivity[2] = 0;
@@ -143,6 +143,7 @@ bool Actor::loadMonsterStatsU8() {
 		hp = mi->_minHp;
 	else
 		hp = rs.getRandomNumberRng(mi->_minHp, mi->_maxHp);
+	
 	setHP(hp);
 
 	uint16 dex;
@@ -2070,6 +2071,7 @@ bool Actor::loadData(Common::ReadStream *rs, uint32 version) {
 	_dexterity = static_cast<int16>(rs->readUint16LE());
 	_intelligence = static_cast<int16>(rs->readUint16LE());
 	_hitPoints = rs->readUint16LE();
+	_initHitPoints = _hitPoints;
 	_mana = static_cast<int16>(rs->readUint16LE());
 	_alignment = rs->readUint16LE();
 	_enemyAlignment = rs->readUint16LE();
@@ -2425,18 +2427,20 @@ uint32 Actor::I_isImmortal(const uint8 *args, unsigned int /*argsize*/) {
 	ARG_ACTOR_FROM_PTR(actor);
 	if (!actor) return 0;
 
-	if (actor->hasActorFlags(ACT_IMMORTAL))
-		return 1;
-	else
-		return 0;
+	// if (actor->hasActorFlags(ACT_IMMORTAL))
+	// 	return 1;
+	// else
+	// 	return 0;
+
+	return 0;
 }
 
 uint32 Actor::I_setImmortal(const uint8 *args, unsigned int /*argsize*/) {
 	ARG_ACTOR_FROM_PTR(actor);
 	if (!actor) return 0;
 
-	actor->setActorFlag(ACT_IMMORTAL);
-	actor->clearActorFlag(ACT_INVINCIBLE);
+	// actor->setActorFlag(ACT_IMMORTAL);
+	// actor->clearActorFlag(ACT_INVINCIBLE);
 
 	return 0;
 }

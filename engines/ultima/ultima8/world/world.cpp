@@ -299,7 +299,10 @@ void World::loadItemCachNPCData(Common::SeekableReadStream *itemcach, Common::Se
 		actor->setStr(npcds->readByte()); // 0x00: strength
 		actor->setDex(npcds->readByte()); // 0x01: dexterity
 		actor->setInt(npcds->readByte()); // 0x02: intelligence
-		actor->setHP(npcds->readByte());  // 0x03: hitpoints
+		uint16 hp = npcds->readByte();
+		g_debugger->debugPrintf("hp %d", hp);
+		// g_debugger->debugPrintf("map %d, (", av->getMapNum());
+		actor->setHP(hp);  // 0x03: hitpoints
 		actor->setDir(Direction_FromUsecodeDir(npcds->readByte())); // 0x04: direction
 		uint16 la = npcds->readUint16LE();    // 0x05,0x06: last anim
 		actor->setLastAnim(static_cast<Animation::Sequence>(la));

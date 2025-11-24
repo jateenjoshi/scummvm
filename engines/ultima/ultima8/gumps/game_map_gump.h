@@ -98,6 +98,13 @@ public:
 		_gridlines = gridlines;
 	}
 
+	ObjId getHoverActorId() const {
+		return _hoverActorId;
+	}
+	uint16 getHoverActorMaxHP() const {
+		return _hoverActorMaxHP;
+	}
+
 	void        RenderSurfaceChanged() override;
 
 protected:
@@ -107,12 +114,14 @@ protected:
 	uint32 _draggingFlags;
 	Point3 _draggingPos;
 	ObjId _hoverActorId;
+	uint16 _hoverActorMaxHP;
 
 	static bool _highlightItems;
 	static bool _showFootpads;
 	static int _gridlines;
 
 	void updateHoverActor();
+	void drawHoverHealthBar(RenderSurface *surf);
 };
 
 } // End of namespace Ultima8

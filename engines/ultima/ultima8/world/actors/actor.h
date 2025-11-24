@@ -64,7 +64,23 @@ public:
 	}
 	void setHP(uint16 hp) {
 		_hitPoints = hp;
+
+		// if(_initHitPoints == 0) {
+		// 	_initHitPoints = hp;
+		// }
+		_initHitPoints = hp;
 	}
+
+	// void setInitHP(uint16 initHP) {
+	// 	g_debugger->debugPrintf("setting hp to %d", initHP);
+	// 	_initHitPoints = initHP;
+	// }
+
+	uint16 getInitHP() const {
+		// g_debugger->debugPrintf("GETTING hp to %d", _initHitPoints);
+		return _initHitPoints;
+	}
+
 	int16 getMana() const {
 		return _mana;
 	}
@@ -419,6 +435,7 @@ protected:
 	int16 _dexterity;
 	int16 _intelligence;
 	uint16 _hitPoints;
+	uint16 _initHitPoints;
 	int16 _mana;
 
 	uint16 _alignment, _enemyAlignment;

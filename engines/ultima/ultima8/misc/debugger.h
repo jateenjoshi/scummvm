@@ -63,6 +63,7 @@ private:
 	bool cmdCheatMode(int argc, const char **argv);
 	bool cmdCheatItems(int argc, const char **argv);
 	bool cmdCheatEquip(int argc, const char **argv);
+	bool cmdCheatWaterWalk(int argc, const char **argv);
 	bool cmdMaxStats(int argc, const char **argv);
 	bool cmdHeal(int argc, const char **argv);
 	bool cmdInvincibility(int argc, const char **argv);

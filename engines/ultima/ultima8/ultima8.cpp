@@ -140,7 +140,7 @@ Ultima8Engine::Ultima8Engine(OSystem *syst, const Ultima::UltimaGameDescription 
 		_frameSkip(false), _frameLimit(true), _interpolate(true), _animationRate(100),
 		_avatarInStasis(false), _cruStasis(false), _showEditorItems(false), _inversion(0),
 		_showTouching(false), _hackMoverEnabled(false), _timeOffset(0),
-		_hasCheated(false), _cheatsEnabled(false),
+		_hasCheated(false), _cheatsEnabled(false), _avatarWalkOnWater(false),
 		_fontOverride(false), _fontAntialiasing(false), _audioMixer(0), _inverterGump(nullptr),
 		_lerpFactor(256), _inBetweenFrame(false), _crusaderTeleporting(false), _moveKeyFrame(0),
 		_highRes(false), _priorFrameCounterTime(0) {
@@ -1170,6 +1170,7 @@ void Ultima8Engine::writeSaveInfo(Common::WriteStream *ws) {
 
 	uint8 c = (_hasCheated ? 1 : 0);
 	ws->writeByte(c);
+	ws->writeByte(_avatarWalkOnWater ? 1 : 0);
 
 	// write _game-specific info
 	_game->writeSaveInfo(ws);
@@ -1740,6 +1741,10 @@ bool Ultima8Engine::load(Common::ReadStream *rs, uint32 version) {
 	_saveCount = rs->readUint32LE();
 
 	_hasCheated = (rs->readByte() != 0);
+	if (version >= 7)
+		_avatarWalkOnWater = (rs->readByte() != 0);
+	else
+		_avatarWalkOnWater = false;
 
 	// Integrity checks
 	if (!_avatarMoverProcess) {

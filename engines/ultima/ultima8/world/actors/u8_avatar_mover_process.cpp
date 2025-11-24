@@ -30,11 +30,21 @@
 #include "ultima/ultima8/audio/music_process.h"
 #include "ultima/ultima8/world/get_object.h"
 #include "ultima/ultima8/misc/direction_util.h"
+#include "ultima/ultima8/ultima8.h"
+#include "ultima/ultima8/gfx/shape_info.h"
 
 namespace Ultima {
 namespace Ultima8 {
 
 DEFINE_RUNTIME_CLASSTYPE_CODE(U8AvatarMoverProcess)
+
+static bool isAvatarWalkableSurface(const ShapeInfo *si) {
+	if (!si)
+		return false;
+	if (si->is_land())
+		return true;
+	return Ultima8Engine::get_instance()->avatarWalksOnWater() && si->is_sea();
+}
 
 U8AvatarMoverProcess::U8AvatarMoverProcess() : AvatarMoverProcess(),
 		_lastHeadShakeAnim(Animation::lookLeft) {
@@ -763,7 +773,7 @@ void U8AvatarMoverProcess::jump(Animation::Sequence action, Direction direction)
 		int32 yrange = abs(a.y - coords.y);
 		int maxrange = avatar->getStr() * 32;
 
-		if (target && target->getShapeInfo()->is_land() &&
+		if (target && isAvatarWalkableSurface(target->getShapeInfo()) &&
 		        xrange < maxrange && yrange < maxrange) {
 			// Original also only lets you jump at the Z_FACE
 			Process *p = new TargetedAnimProcess(avatar, Animation::jumpUp,

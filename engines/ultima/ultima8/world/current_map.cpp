@@ -22,6 +22,7 @@
 #include "ultima/ultima.h"
 #include "ultima/ultima8/misc/debugger.h"
 #include "ultima/ultima8/world/current_map.h"
+#include "ultima/ultima8/ultima8.h"
 #include "ultima/ultima8/world/map.h"
 #include "ultima/ultima8/world/actors/actor.h"
 #include "ultima/ultima8/world/world.h"
@@ -45,6 +46,10 @@
 
 namespace Ultima {
 namespace Ultima8 {
+
+static inline bool avatarCanTreatSeaAsLand(ObjId id) {
+	return (id == kMainActorId && Ultima8Engine::get_instance()->avatarWalksOnWater());
+}
 
 typedef Std::list<Item *> item_list;
 
@@ -692,9 +697,13 @@ PositionInfo CurrentMap::getPositionInfo(int32 x, int32 y, int32 z, uint32 shape
 
 PositionInfo CurrentMap::getPositionInfo(const Box &target, const Box &start, uint32 shapeflags, ObjId id) const {
 	PositionInfo info;
-	static const uint32 flagmask = (ShapeInfo::SI_SOLID | ShapeInfo::SI_DAMAGING | ShapeInfo::SI_LAND | ShapeInfo::SI_ROOF);
-	static const uint32 supportmask = (ShapeInfo::SI_SOLID | ShapeInfo::SI_LAND | ShapeInfo::SI_ROOF);
-	static const uint32 landmask = (ShapeInfo::SI_LAND | ShapeInfo::SI_ROOF);
+	const bool treatSeaAsLand = avatarCanTreatSeaAsLand(id);
+	const uint32 flagmask = (ShapeInfo::SI_SOLID | ShapeInfo::SI_DAMAGING | ShapeInfo::SI_LAND | ShapeInfo::SI_ROOF |
+	                         (treatSeaAsLand ? ShapeInfo::SI_SEA : 0));
+	const uint32 supportmask = (ShapeInfo::SI_SOLID | ShapeInfo::SI_LAND | ShapeInfo::SI_ROOF |
+	                            (treatSeaAsLand ? ShapeInfo::SI_SEA : 0));
+	const uint32 landmask = (ShapeInfo::SI_LAND | ShapeInfo::SI_ROOF |
+	                         (treatSeaAsLand ? ShapeInfo::SI_SEA : 0));
 	static const uint32 blockmask = (ShapeInfo::SI_SOLID | ShapeInfo::SI_DAMAGING);
 
 	int32 supportz = INT_MIN_VALUE;
@@ -783,6 +792,7 @@ bool CurrentMap::scanForValidPosition(int32 x, int32 y, int32 z, const Item *ite
 	const uint32 blockflagmask = (ShapeInfo::SI_SOLID | ShapeInfo::SI_DAMAGING) & item->getShapeInfo()->_flags;
 	if (!blockflagmask)
 		warning("scanForValidPosition non-solid object, should be valid anywhere");
+	const bool treatSeaAsLand = avatarCanTreatSeaAsLand(item->getObjId());
 
 	Direction searchdir = static_cast<Direction>(((int)movedir + 4) % 8);
 
@@ -830,8 +840,8 @@ bool CurrentMap::scanForValidPosition(int32 x, int32 y, int32 z, const Item *ite
 					continue;
 
 				const ShapeInfo *si = citem->getShapeInfo();
-				//!! need to check is_sea() and is_land() maybe?
-				if (!(si->_flags & blockflagmask))
+				const bool seaSupport = treatSeaAsLand && si->is_sea();
+				if (!seaSupport && !(si->_flags & blockflagmask))
 					continue; // not an interesting item
 
 				int32 ixd, iyd, izd;
@@ -871,11 +881,13 @@ bool CurrentMap::scanForValidPosition(int32 x, int32 y, int32 z, const Item *ite
 				if (minh < -scansize) minh = -scansize;
 				if (maxh > scansize) maxh = scansize;
 
-				for (int j = minv; j <= maxv; ++j)
-					for (int i = minh; i <= maxh; ++i)
-						validmask[j + scansize] &= ~(1 << (i + scansize));
+				if (!seaSupport) {
+					for (int j = minv; j <= maxv; ++j)
+						for (int i = minh; i <= maxh; ++i)
+							validmask[j + scansize] &= ~(1 << (i + scansize));
+				}
 
-				if (wantsupport && si->is_solid() &&
+				if (wantsupport && (si->is_solid() || seaSupport) &&
 				        pt.z + izd >= z - scansize && pt.z + izd <= z + scansize) {
 					for (int i = minh; i <= maxh; ++i)
 						supportmask[pt.z + izd - z + scansize] |= (1 << (i + scansize));

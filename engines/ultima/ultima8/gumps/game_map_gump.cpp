@@ -38,6 +38,12 @@
 #include "ultima/ultima8/world/actors/pathfinder_process.h"
 #include "ultima/ultima8/world/missile_tracker.h"
 #include "ultima/ultima8/world/split_item_process.h"
+#include "ultima/ultima8/gfx/texture.h"
+#include "ultima/ultima8/world/world_point.h"
+#include "ultima/ultima8/gfx/fonts/font.h"
+#include "ultima/ultima8/gfx/fonts/font_manager.h"
+#include "ultima/ultima8/gfx/fonts/rendered_text.h"
+#include "graphics/blit.h"
 
 namespace Ultima {
 namespace Ultima8 {
@@ -50,14 +56,14 @@ int GameMapGump::_gridlines = 0;
 
 GameMapGump::GameMapGump() :
 	Gump(), _displayDragging(false), _displayList(0), _draggingShape(0),
-		_draggingFrame(0), _draggingFlags(0), _hoverActorId(0) {
+		_draggingFrame(0), _draggingFlags(0), _hoverActorId(0), _hoverActorMaxHP(0) {
 	_displayList = new ItemSorter(2048);
 }
 
 GameMapGump::GameMapGump(int x, int y, int width, int height) :
 		Gump(x, y, width, height, 0, FLAG_DONT_SAVE | FLAG_CORE_GUMP, LAYER_GAMEMAP),
 		_displayList(0), _displayDragging(false), _draggingShape(0), _draggingFrame(0),
-		_draggingFlags(0), _hoverActorId(0) {
+		_draggingFlags(0), _hoverActorId(0), _hoverActorMaxHP(0) {
 	// Offset the gump. We want 0,0 to be the centre
 	_dims.moveTo(-_dims.width() / 2, -_dims.height() / 2);
 
@@ -172,6 +178,7 @@ void GameMapGump::PaintThis(RenderSurface *surf, int32 lerp_factor, bool scaled)
 	updateHoverActor();
 	if (_hoverActorId)
 		_displayList->PaintHoverHighlight(surf, _hoverActorId);
+	drawHoverHealthBar(surf);
 }
 
 // Trace a click, and return ObjId
@@ -235,6 +242,7 @@ uint16 GameMapGump::TraceCoordinates(int mx, int my, Point3 &coords,
 
 void GameMapGump::updateHoverActor() {
 	_hoverActorId = 0;
+	_hoverActorMaxHP = 0;
 
 	if (!_displayList)
 		return;
@@ -260,6 +268,79 @@ void GameMapGump::updateHoverActor() {
 
 	if (dynamic_cast<Actor *>(item))
 		_hoverActorId = objId;
+		const Actor *actor = dynamic_cast<const Actor *>(item);
+		if (actor)
+			_hoverActorMaxHP = actor->getMaxHP();
+}
+
+void GameMapGump::drawHoverHealthBar(RenderSurface *surf) {
+	if (!_hoverActorId || !surf)
+		return;
+
+	Actor *actor = dynamic_cast<Actor *>(getItem(_hoverActorId));
+	if (!actor || actor->getObjId() == kMainActorId || actor->isDead())
+		return;
+
+	int32 gx = 0, gy = 0;
+	if (!GetLocationOfItem(_hoverActorId, gx, gy))
+		return;
+
+	const int barWidth = 48;
+	const int barHeight = 4;
+	int x0 = gx - barWidth / 2;
+	int y0 = gy - 24;
+
+	Box box = actor->getWorldBox();
+	int32 topOffset = box._zd;
+	y0 -= topOffset;
+	if (y0 < -_dims.height())
+		y0 = -_dims.height();
+
+	// uint16 reportedMax = _hoverActorMaxHP ? _hoverActorMaxHP : actor->getMaxHP();
+	
+	uint16 reportedMax = actor->getInitHP();
+	int curhp = actor->getHP();
+	if (curhp < 0)
+		curhp = 0;
+	uint16 displayMax = reportedMax;
+	if (curhp > displayMax)
+		displayMax = curhp;
+	if (displayMax == 0)
+		displayMax = 1;
+	int filled = (curhp * barWidth) / displayMax;
+
+	Common::Rect32 bg(x0 - 1, y0 - 1, x0 + barWidth + 1, y0 + barHeight + 1);
+	surf->fillRect(bg, TEX32_PACK_RGB(0x00, 0x00, 0x00));
+
+	uint32 fillColor = TEX32_PACK_RGB(0x00, 0xC0, 0x00);
+	if (curhp * 3 < displayMax)
+		fillColor = TEX32_PACK_RGB(0xC0, 0x20, 0x20);
+	else if (curhp * 2 < displayMax)
+		fillColor = TEX32_PACK_RGB(0xE0, 0xB0, 0x20);
+
+	if (filled > 0) {
+		Common::Rect32 fill(x0, y0, x0 + filled, y0 + barHeight);
+		surf->fillRect(fill, fillColor);
+	}
+
+	Common::Rect32 border(x0 - 1, y0 - 1, x0 + barWidth + 1, y0 + barHeight + 1);
+	uint32 borderColor = TEX32_PACK_RGB(0x40, 0x40, 0x40);
+	surf->drawLine32(borderColor, border.left, border.top, border.right, border.top);
+	surf->drawLine32(borderColor, border.left, border.bottom, border.right, border.bottom);
+	surf->drawLine32(borderColor, border.left, border.top, border.left, border.bottom);
+	surf->drawLine32(borderColor, border.right, border.top, border.right, border.bottom);
+
+	Font *font = FontManager::get_instance()->getGameFont(6, true);
+	if (font) {
+		Common::String hpText = Common::String::format("%d out of %d", curhp, reportedMax);
+		int textY = y0 - font->getBaseline() - 2;
+		unsigned int remaining = 0;
+		RenderedText *rt = font->renderText(hpText, remaining, barWidth, 0, Font::TEXT_CENTER);
+		if (rt) {
+			rt->draw(surf, x0, textY);
+			delete rt;
+		}
+	}
 }
 
 bool GameMapGump::GetLocationOfItem(uint16 itemid, int32 &gx, int32 &gy,
