@@ -55,6 +55,7 @@
 #include "ultima/ultima8/world/actors/quick_avatar_mover_process.h"
 #include "ultima/ultima8/world/actors/battery_charger_process.h"
 #include "ultima/ultima8/world/actors/cru_healer_process.h"
+#include "ultima/ultima8/world/actors/actor_anim_process.h"
 #include "ultima/ultima8/world/actors/targeted_anim_process.h"
 #include "ultima/ultima8/usecode/u8_intrinsics.h"
 #include "ultima/ultima8/usecode/remorse_intrinsics.h"
@@ -137,7 +138,8 @@ Ultima8Engine::Ultima8Engine(OSystem *syst, const Ultima::UltimaGameDescription 
 		_kernel(nullptr), _objectManager(nullptr), _mouse(nullptr), _ucMachine(nullptr),
 		_screen(nullptr), _fontManager(nullptr), _paletteManager(nullptr), _gameData(nullptr),
 		_world(nullptr), _desktopGump(nullptr), _gameMapGump(nullptr), _avatarMoverProcess(nullptr),
-		_frameSkip(false), _frameLimit(true), _interpolate(true), _animationRate(100),
+		_frameSkip(false), _frameLimit(true), _interpolate(true), _animationRate(100), _renderIntervalMs(5),
+		_animationIntervalMs(0), _animationTickCounter(0),
 		_avatarInStasis(false), _cruStasis(false), _showEditorItems(false), _inversion(0),
 		_showTouching(false), _hackMoverEnabled(false), _timeOffset(0),
 		_hasCheated(false), _cheatsEnabled(false),
@@ -594,6 +596,8 @@ Common::Error Ultima8Engine::startupGame() {
 	ConfMan.registerDefault("font_antialiasing", true);
 	ConfMan.registerDefault("frameSkip", false);
 	ConfMan.registerDefault("frameLimit", true);
+	ConfMan.registerDefault("render_max_fps", 200);
+	ConfMan.registerDefault("animation_max_fps", 0);
 	// Position interpolation looks nice on U8, but causes Crusader to look janky.
 	ConfMan.registerDefault("interpolate", _gameInfo->_type == GameInfo::GAME_U8);
 	ConfMan.registerDefault("cheat", false);
@@ -629,7 +633,12 @@ static uint32 _fastTicksNow() {
 Common::Error Ultima8Engine::runGame() {
 	_isRunning = true;
 
-	int32 next_ticks = _fastTicksNow();  // Next time is right now!
+	int32 nextLogicTick = _fastTicksNow();  // Next time is right now!
+	const bool decoupleAnimation = _animationIntervalMs > 0;
+	uint16 logicSkipType = decoupleAnimation ? ActorAnimProcess::ACTOR_ANIM_PROC_TYPE : 0xFFFF;
+	uint32 nextAnimUpdate = g_system->getMillis();
+	_animationTickCounter = _kernel ? _kernel->getTickNum() : 0;
+	uint32 lastPaintTime = g_system->getMillis();
 
 	Common::Event event;
 	while (_isRunning) {
@@ -637,20 +646,20 @@ Common::Error Ultima8Engine::runGame() {
 
 		if (!_frameLimit) {
 			for (unsigned int tick = 0; tick < Kernel::TICKS_PER_FRAME; tick++) {
-				_kernel->runProcesses();
+				_kernel->runProcesses(logicSkipType);
 				_desktopGump->run();
 			}
 			_inBetweenFrame = false;
-			next_ticks = _animationRate + _fastTicksNow();
+			nextLogicTick = _animationRate + _fastTicksNow();
 			_lerpFactor = 256;
 		} else {
 			int32 ticks = _fastTicksNow();
-			int32 diff = next_ticks - ticks;
+			int32 diff = nextLogicTick - ticks;
 
 			while (diff < 0) {
-				next_ticks += _animationRate;
+				nextLogicTick += _animationRate;
 				for (unsigned int tick = 0; tick < Kernel::TICKS_PER_FRAME; tick++) {
-					_kernel->runProcesses();
+					_kernel->runProcesses(logicSkipType);
 					_desktopGump->run();
 				}
 #if 0
@@ -662,9 +671,9 @@ Common::Error Ultima8Engine::runGame() {
 
 				// If frame skipping is off, we will only recalc next
 				// ticks IF the frames are taking up 'way' too much time.
-				if (!_frameSkip && diff <= -_animationRate * 2) next_ticks = _animationRate + ticks;
+				if (!_frameSkip && diff <= -_animationRate * 2) nextLogicTick = _animationRate + ticks;
 
-				diff = next_ticks - ticks;
+				diff = nextLogicTick - ticks;
 				if (!_frameSkip) break;
 			}
 
@@ -683,6 +692,19 @@ Common::Error Ultima8Engine::runGame() {
 		// Update the mouse
 		_mouse->update();
 
+		if (decoupleAnimation) {
+			uint32 nowMs = g_system->getMillis();
+			uint32 catchups = 0;
+			while (!_kernel->isPaused() && nowMs >= nextAnimUpdate) {
+				_kernel->runProcessesOfType(ActorAnimProcess::ACTOR_ANIM_PROC_TYPE, _animationTickCounter);
+				nextAnimUpdate += _animationIntervalMs;
+				if (++catchups > 4) {
+					nextAnimUpdate = nowMs + _animationIntervalMs;
+					break;
+				}
+			}
+		}
+
 		// Paint Screen
 		paint();
 
@@ -690,8 +712,35 @@ Common::Error Ultima8Engine::runGame() {
 			return _lastError;
 		}
 
-		// Do a delay
-		g_system->delayMillis(5);
+		uint32 nowMs = g_system->getMillis();
+		uint32 renderDelay = 0;
+		if (_renderIntervalMs > 0) {
+			uint32 sinceLastPaint = nowMs - lastPaintTime;
+			if (sinceLastPaint < _renderIntervalMs)
+				renderDelay = _renderIntervalMs - sinceLastPaint;
+		}
+
+		uint32 sleepMs = renderDelay;
+		if (_frameLimit) {
+			int32 fastNow = (int32)(nowMs * 3);
+			uint32 logicDelay = 0;
+			if (nextLogicTick > fastNow)
+				logicDelay = (nextLogicTick - fastNow) / 3;
+
+			if (logicDelay == 0)
+				sleepMs = 0;
+			else if (sleepMs > logicDelay)
+				sleepMs = logicDelay;
+		}
+
+		if (decoupleAnimation && nextAnimUpdate > nowMs) {
+			uint32 animDelay = nextAnimUpdate - nowMs;
+			if (sleepMs == 0 || animDelay < sleepMs)
+				sleepMs = animDelay;
+		}
+
+		lastPaintTime = nowMs;
+		g_system->delayMillis(sleepMs);
 	}
 	return Common::kNoError;
 }
@@ -1463,6 +1512,27 @@ void Ultima8Engine::applyGameSettings() {
 	_frameSkip = ConfMan.getBool("frameSkip");
 	_frameLimit = ConfMan.getBool("frameLimit");
 	_interpolate = ConfMan.getBool("interpolate");
+	int renderMaxFps = ConfMan.getInt("render_max_fps");
+	if (renderMaxFps <= 0) {
+		_renderIntervalMs = 0;
+	} else {
+		_renderIntervalMs = 1000 / renderMaxFps;
+		if (_renderIntervalMs == 0)
+			_renderIntervalMs = 1;
+	}
+	
+	int animMaxFps = ConfMan.getInt("animation_max_fps");
+	animMaxFps = 480;
+	const uint32 baseAnimIntervalMs = 1000 / Kernel::TICKS_PER_SECOND; // kernel ticks are 60 Hz -> ~16 ms
+	if (animMaxFps <= 0) {
+		_animationIntervalMs = 0;
+	} else {
+		uint32 desiredInterval = 1000 / animMaxFps;
+		if (desiredInterval == 0)
+			desiredInterval = 1;
+		// Never run faster than the original tick rate to avoid speeding up animations.
+		_animationIntervalMs = desiredInterval < baseAnimIntervalMs ? baseAnimIntervalMs : desiredInterval;
+	}
 	_cheatsEnabled = ConfMan.getBool("cheat");
 }
 

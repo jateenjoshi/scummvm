@@ -142,7 +142,7 @@ ProcId Kernel::addProcessExec(Process *proc, bool dispose) {
 	return proc->_pid;
 }
 
-void Kernel::runProcesses() {
+void Kernel::runProcesses(uint16 skipType) {
 	if (!_paused)
 		_tickNum++;
 
@@ -156,6 +156,11 @@ void Kernel::runProcesses() {
 	_currentProcess = _processes.begin();
 	while (_currentProcess != _processes.end()) {
 		Process *p = *_currentProcess;
+
+		if (skipType != 0xFFFF && p->_type == skipType) {
+			++_currentProcess;
+			continue;
+		}
 
 		if (!_paused && ((p->_flags & (Process::PROC_TERMINATED |
 		                             Process::PROC_TERM_DEFERRED))
@@ -219,6 +224,72 @@ void Kernel::runProcesses() {
 			// In U8, frame-count comparison for Devon turning at the start shows this
 			// *shouldn't* be used, and the process should be cleaned up next tick.
 			//
+			_processes.push_back(p);
+			_currentProcess = _processes.erase(_currentProcess);
+		} else {
+			++_currentProcess;
+		}
+	}
+
+	if (!_paused && _frameByFrame) pause();
+}
+
+void Kernel::runProcessesOfType(uint16 onlyType, uint32 &tickCounter) {
+	if (!_paused)
+		++tickCounter;
+
+	if (_processes.size() == 0) {
+		warning("Process queue is empty?! Aborting.");
+		return;
+	}
+
+	int num_run = 0;
+
+	_currentProcess = _processes.begin();
+	while (_currentProcess != _processes.end()) {
+		Process *p = *_currentProcess;
+
+		if (onlyType != PROC_TYPE_ALL && p->_type != onlyType) {
+			++_currentProcess;
+			continue;
+		}
+
+		if (!_paused && ((p->_flags & (Process::PROC_TERMINATED |
+		                             Process::PROC_TERM_DEFERRED))
+		                == Process::PROC_TERM_DEFERRED)) {
+			p->terminate();
+		}
+		if (!(p->is_terminated() || p->is_suspended()) &&
+		        (!_paused || (p->_flags & Process::PROC_RUNPAUSED)) &&
+				(_paused || tickCounter % p->getTicksPerRun() == 0)) {
+			_runningProcess = p;
+			p->run();
+			_runningProcess = nullptr;
+
+			num_run++;
+
+			if (((num_run > 8192 && GAME_IS_CRUSADER) || num_run > 65534)
+					&& !p->is_terminated()) {
+				warning("Seem to be stuck in process loop - killing current process");
+				p->fail();
+			}
+
+			if (_currentProcess == _processes.end()) {
+				if (p->_flags & Process::PROC_TERM_DISPOSE) {
+					delete p;
+				}
+				return;
+			}
+		}
+		if (!_paused && (p->_flags & Process::PROC_TERMINATED)) {
+			_currentProcess = _processes.erase(_currentProcess);
+
+			_pIDs->clearID(p->_pid);
+
+			if (p->_flags & Process::PROC_TERM_DISPOSE) {
+				delete p;
+			}
+		} else if (!_paused && (p->_flags & Process::PROC_TERM_DEFERRED) && GAME_IS_CRUSADER) {
 			_processes.push_back(p);
 			_currentProcess = _processes.erase(_currentProcess);
 		} else {

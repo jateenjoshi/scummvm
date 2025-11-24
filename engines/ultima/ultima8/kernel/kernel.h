@@ -57,7 +57,8 @@ public:
 	//! \return pid of process
 	ProcId addProcessExec(Process *proc, bool dispose = true);
 
-	void runProcesses();
+	void runProcesses(uint16 skipType = 0xFFFF);
+	void runProcessesOfType(uint16 onlyType, uint32 &tickCounter);
 	Process *getProcess(ProcId pid);
 
 	ProcId assignPID(Process *proc);

@@ -115,6 +115,9 @@ private:
 	bool _frameLimit;        //!< Set to true to enable frame limiting (default true)
 	bool _interpolate;       //!< Set to true to enable interpolation (default true)
 	int32 _animationRate;    //!< The animation rate, frames per second in "fast" ticks (3000 per second). Affects all processes! (default 100 = 30 fps)
+	uint32 _renderIntervalMs; //!< Minimum delay between paints (0 disables throttling)
+	uint32 _animationIntervalMs; //!< Minimum delay between animation ticks when decoupled (0 = tied to logic)
+	uint32 _animationTickCounter; //!< Independent tick counter for animation-only runs
 
 	// Sort of Camera Related Stuff, move somewhere else
 
