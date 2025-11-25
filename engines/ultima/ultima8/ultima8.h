@@ -214,6 +214,8 @@ public:
 	static const int CRUSADER_HIRES_SCREEN_WIDTH = 1024;
 	static const int CRUSADER_HIRES_SCREEN_HEIGHT = 768;
 
+	static const uint32 FAST_TICKS_PER_SECOND;
+
 	INTRINSIC(I_getCurrentTimerTick);
 	INTRINSIC(I_setAvatarInStasis);
 	INTRINSIC(I_getAvatarInStasis);
@@ -291,6 +293,9 @@ public:
 	AvatarMoverProcess *getAvatarMoverProcess() {
 		return _avatarMoverProcess;
 	}
+
+	uint32 getFastTicks() const;
+	uint32 getFastTicksPerKernelTick() const;
 
 	Common::RandomSource &getRandomSource() {
 		return _randomSource;

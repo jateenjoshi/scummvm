@@ -534,6 +534,22 @@ Point3 AnimationTracker::getInterpolatedPosition(int fc) const {
 				  _prev.z + (dz * fc) / (repeat + 1));
 }
 
+Point3 AnimationTracker::getInterpolatedPositionFixed(int32 fc256) const {
+	int32 dx = _curr.x - _prev.x;
+	int32 dy = _curr.y - _prev.y;
+	int32 dz = _curr.z - _prev.z;
+
+	int repeat = (_animAction ? _animAction->getFrameRepeat() + 1 : 1);
+	if (repeat <= 0)
+		repeat = 1;
+
+	const int32 denom = repeat * 256;
+
+	return Point3(_prev.x + (dx * fc256) / denom,
+				  _prev.y + (dy * fc256) / denom,
+				  _prev.z + (dz * fc256) / denom);
+}
+
 void AnimationTracker::getSpeed(int32 &dx, int32 &dy, int32 &dz) const {
 	dx = _curr.x - _prev.x;
 	dy = _curr.y - _prev.y;

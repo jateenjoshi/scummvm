@@ -37,6 +37,7 @@
 #include "ultima/ultima8/gfx/fonts/font_manager.h"
 #include "ultima/ultima8/gfx/render_surface.h"
 #include "ultima/ultima8/games/game_data.h"
+#include "ultima/ultima8/kernel/kernel.h"
 #include "ultima/ultima8/world/world.h"
 #include "ultima/ultima8/world/get_object.h"
 #include "ultima/ultima8/filesys/savegame.h"
@@ -111,6 +112,8 @@ namespace Ultima8 {
 
 using Std::string;
 
+const uint32 Ultima8Engine::FAST_TICKS_PER_SECOND = 3000;
+
 // a bit of a hack to prevent having to write a load function for
 // every process
 template<class T>
@@ -137,7 +140,7 @@ Ultima8Engine::Ultima8Engine(OSystem *syst, const Ultima::UltimaGameDescription 
 		_kernel(nullptr), _objectManager(nullptr), _mouse(nullptr), _ucMachine(nullptr),
 		_screen(nullptr), _fontManager(nullptr), _paletteManager(nullptr), _gameData(nullptr),
 		_world(nullptr), _desktopGump(nullptr), _gameMapGump(nullptr), _avatarMoverProcess(nullptr),
-		_frameSkip(false), _frameLimit(true), _interpolate(true), _animationRate(100),
+		_frameSkip(true), _frameLimit(true), _interpolate(true), _animationRate(100),
 		_avatarInStasis(false), _cruStasis(false), _showEditorItems(false), _inversion(0),
 		_showTouching(false), _hackMoverEnabled(false), _timeOffset(0),
 		_hasCheated(false), _cheatsEnabled(false),
@@ -590,6 +593,7 @@ Common::Error Ultima8Engine::startupGame() {
 
 	_game = Game::createGame(getGameInfo());
 
+	ConfMan.registerDefault("animation_fps", 60);
 	ConfMan.registerDefault("font_override", false);
 	ConfMan.registerDefault("font_antialiasing", true);
 	ConfMan.registerDefault("frameSkip", false);
@@ -619,17 +623,18 @@ Common::Error Ultima8Engine::startupGame() {
 	return Common::kNoError;
 }
 
-//
-// To time the frames, we use "fast" ticks which come 3000 times a second.
-//
-static uint32 _fastTicksNow() {
+uint32 Ultima8Engine::getFastTicks() const {
 	return g_system->getMillis() * 3;
+}
+
+uint32 Ultima8Engine::getFastTicksPerKernelTick() const {
+	return FAST_TICKS_PER_SECOND / Kernel::TICKS_PER_SECOND;
 }
 
 Common::Error Ultima8Engine::runGame() {
 	_isRunning = true;
 
-	int32 next_ticks = _fastTicksNow();  // Next time is right now!
+	int32 next_ticks = getFastTicks();  // Next time is right now!
 
 	Common::Event event;
 	while (_isRunning) {
@@ -641,10 +646,10 @@ Common::Error Ultima8Engine::runGame() {
 				_desktopGump->run();
 			}
 			_inBetweenFrame = false;
-			next_ticks = _animationRate + _fastTicksNow();
+			next_ticks = _animationRate + getFastTicks();
 			_lerpFactor = 256;
 		} else {
-			int32 ticks = _fastTicksNow();
+			int32 ticks = getFastTicks();
 			int32 diff = next_ticks - ticks;
 
 			while (diff < 0) {
@@ -658,7 +663,7 @@ Common::Error Ultima8Engine::runGame() {
 #endif
 				_inBetweenFrame = false;
 
-				ticks = _fastTicksNow();
+				ticks = getFastTicks();
 
 				// If frame skipping is off, we will only recalc next
 				// ticks IF the frames are taking up 'way' too much time.
@@ -1464,6 +1469,14 @@ void Ultima8Engine::applyGameSettings() {
 	_frameLimit = ConfMan.getBool("frameLimit");
 	_interpolate = ConfMan.getBool("interpolate");
 	_cheatsEnabled = ConfMan.getBool("cheat");
+
+	int animFps = ConfMan.getInt("animation_fps");
+	// if (animFps <= 0)
+	// 	animFps = 30;
+	// if (animFps > 240)
+		animFps = 240;
+
+	_animationRate = MAX<int32>(1, static_cast<int32>(FAST_TICKS_PER_SECOND / animFps));
 }
 
 void Ultima8Engine::openConfigDialog() {

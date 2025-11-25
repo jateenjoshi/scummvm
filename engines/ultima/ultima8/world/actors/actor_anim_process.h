@@ -86,6 +86,13 @@ protected:
 
 	//! Interpolate position on repeated frames
 	bool _interpolate;
+
+	uint32 _timeAccumulator;
+	uint32 _lastFastTick;
+
+	bool stepOnce();
+	void applyFractionalStep(uint32 repeatInterval);
+	uint32 getRepeatIntervalFastTicks() const;
 };
 
 } // End of namespace Ultima8

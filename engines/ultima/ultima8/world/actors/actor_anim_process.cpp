@@ -30,6 +30,7 @@
 #include "ultima/ultima8/usecode/uc_list.h"
 #include "ultima/ultima8/world/loop_script.h"
 #include "ultima/ultima8/world/current_map.h"
+#include "ultima/ultima8/ultima8.h"
 #include "ultima/ultima8/world/actors/animation_tracker.h"
 #include "ultima/ultima8/audio/audio_process.h"
 #include "ultima/ultima8/world/actors/combat_process.h"
@@ -53,16 +54,18 @@ static const int watchactor = WATCHACTOR;
 DEFINE_RUNTIME_CLASSTYPE_CODE(ActorAnimProcess)
 
 ActorAnimProcess::ActorAnimProcess() : Process(), _tracker(nullptr),
-	_dir(dir_north), _action(Animation::walk), _steps(0), _firstFrame(true),
-	_currentStep(0), _repeatCounter(0), _animAborted(false),
-	_attackedSomething(false), _interpolate(false) {
+		_dir(dir_north), _action(Animation::walk), _steps(0), _firstFrame(true),
+		_currentStep(0), _repeatCounter(0), _animAborted(false),
+		_attackedSomething(false), _interpolate(false), _timeAccumulator(0),
+		_lastFastTick(0) {
 }
 
 ActorAnimProcess::ActorAnimProcess(Actor *actor, Animation::Sequence action,
 								   Direction dir, uint32 steps) :
 		_dir(dir), _action(action), _steps(steps), _tracker(nullptr),
 		_firstFrame(true), _currentStep(0), _repeatCounter(0),
-		_animAborted(false), _attackedSomething(false), _interpolate(false)  {
+		_animAborted(false), _attackedSomething(false), _interpolate(false),
+		_timeAccumulator(0), _lastFastTick(0)  {
 	assert(actor);
 	_itemNum = actor->getObjId();
 
@@ -150,6 +153,9 @@ void ActorAnimProcess::run() {
 			terminateDeferred();
 			return;
 		}
+
+		_lastFastTick = Ultima8Engine::get_instance()->getFastTicks();
+		_timeAccumulator = 0;
 	}
 
 	if (_animAborted) {
@@ -157,6 +163,52 @@ void ActorAnimProcess::run() {
 		return;
 	}
 
+	const uint32 repeatInterval = getRepeatIntervalFastTicks();
+	if (!repeatInterval) {
+		terminate();
+		return;
+	}
+
+	uint32 nowFastTick = Ultima8Engine::get_instance()->getFastTicks();
+	uint32 deltaFastTick = nowFastTick - _lastFastTick;
+	_lastFastTick = nowFastTick;
+	_timeAccumulator += deltaFastTick;
+
+	uint32 repeatsToRun = _timeAccumulator / repeatInterval;
+	_timeAccumulator -= repeatsToRun * repeatInterval;
+
+	if (_firstFrame && repeatsToRun == 0)
+		repeatsToRun = 1;
+
+	// Avoid spiralling if we have a large catch-up to do.
+	static const uint32 kMaxRepeatsPerRun = 12;
+	if (repeatsToRun > kMaxRepeatsPerRun) {
+		_timeAccumulator += (repeatsToRun - kMaxRepeatsPerRun) * repeatInterval;
+		repeatsToRun = kMaxRepeatsPerRun;
+	}
+
+	for (uint32 i = 0; i < repeatsToRun; ++i) {
+		if (!stepOnce())
+			return;
+	}
+
+	if (_animAborted)
+		return;
+
+	applyFractionalStep(repeatInterval);
+}
+
+uint32 ActorAnimProcess::getRepeatIntervalFastTicks() const {
+	Ultima8Engine *engine = Ultima8Engine::get_instance();
+	if (!engine)
+		return 0;
+
+	const uint32 fastPerKernel = engine->getFastTicksPerKernelTick();
+	const uint32 repeatInterval = fastPerKernel * getTicksPerRun();
+	return repeatInterval ? repeatInterval : 1;
+}
+
+bool ActorAnimProcess::stepOnce() {
 	assert(_tracker);
 
 	if (!_firstFrame)
@@ -166,28 +218,20 @@ void ActorAnimProcess::run() {
 
 	Actor *a = getActor(_itemNum);
 	if (!a) {
-		// actor gone
 		terminate();
-		return;
+		return false;
 	}
 
 	_firstFrame = false;
 
 	if (!a->hasFlags(Item::FLG_FASTAREA)) {
-		// not in the fast area? Kill the animation then.
-		//! TODO: Decide if this is the right move.
-		//  Animation could do one of three things: pause, move
-		//  without allowing actor to fall, or pretend to move and
-		//  complete the entire movement as the actor reappears
-		//  in fast area (still may need to pause when
-		//  AnimationTracker is done.)
 #ifdef WATCHACTOR
 		if (_itemNum == watchactor)
 			debugC(kDebugActor, "Animation [%u] ActorAnimProcess left fastarea; terminating",
 				  Kernel::get_instance()->getFrameNum());
 #endif
 		terminate();
-		return;
+		return false;
 	}
 
 	bool resultVal = true;
@@ -223,7 +267,7 @@ void ActorAnimProcess::run() {
 				}
 
 				terminate();
-				return;
+				return false;
 			}
 
 			if (_tracker->isBlocked() &&
@@ -251,40 +295,40 @@ void ActorAnimProcess::run() {
 
 
 				terminate();
-				return;
+				return false;
 			}
 		}
+	}
 
-		const AnimFrame *curframe = _tracker->getAnimFrame();
-		if (curframe) {
-			if (curframe->_sfx) {
-				AudioProcess *audioproc = AudioProcess::get_instance();
-				if (audioproc) audioproc->playSFX(curframe->_sfx, 0x60, _itemNum, 0);
-			}
-
-			if (curframe->_flags & AnimFrame::AFF_SPECIAL) {
-				// Flag to trigger a special action
-				// E.g.: play draw/sheathe SFX for avatar when weapon equipped,
-				// throw skull-fireball when ghost attacks, ...
-				doSpecial();
-			} else if (curframe->_flags & AnimFrame::AFF_HURTY && GAME_IS_CRUSADER) {
-				a->tookHitCru();
-			} else if (curframe->is_cruattack() && GAME_IS_CRUSADER) {
-				doFireWeaponCru(a, curframe);
-			}
+	const AnimFrame *curframe = _tracker->getAnimFrame();
+	if (curframe) {
+		if (curframe->_sfx) {
+			AudioProcess *audioproc = AudioProcess::get_instance();
+			if (audioproc) audioproc->playSFX(curframe->_sfx, 0x60, _itemNum, 0);
 		}
 
+		if (curframe->_flags & AnimFrame::AFF_SPECIAL) {
+			// Flag to trigger a special action
+			// E.g.: play draw/sheathe SFX for avatar when weapon equipped,
+			// throw skull-fireball when ghost attacks, ...
+			doSpecial();
+		} else if (curframe->_flags & AnimFrame::AFF_HURTY && GAME_IS_CRUSADER) {
+			a->tookHitCru();
+		} else if (curframe->is_cruattack() && GAME_IS_CRUSADER) {
+			doFireWeaponCru(a, curframe);
+		}
+	}
 
-		// attacking?
-		if (!_attackedSomething) {
-			ObjId hit = _tracker->hitSomething();
-			if (hit) {
-				_attackedSomething = true;
-				Item *hit_item = getItem(hit);
-				assert(hit_item);
-				hit_item->receiveHit(_itemNum, Direction_Invert(_dir), 0, 0);
-				doHitSpecial(hit_item);
-			}
+
+	// attacking?
+	if (!_attackedSomething) {
+		ObjId hit = _tracker->hitSomething();
+		if (hit) {
+			_attackedSomething = true;
+			Item *hit_item = getItem(hit);
+			assert(hit_item);
+			hit_item->receiveHit(_itemNum, Direction_Invert(_dir), 0, 0);
+			doHitSpecial(hit_item);
 		}
 	}
 
@@ -325,7 +369,7 @@ void ActorAnimProcess::run() {
 				  Kernel::get_instance()->getFrameNum());
 #endif
 		terminate();
-		return;
+		return false;
 	}
 
 #ifdef WATCHACTOR
@@ -372,9 +416,33 @@ void ActorAnimProcess::run() {
 
 			// Note: do not wait for the fall to finish: this breaks
 			// the scene where Devon kills Mordea
-			return;
+			return false;
 		}
 	}
+
+	return true;
+}
+
+void ActorAnimProcess::applyFractionalStep(uint32 repeatInterval) {
+	if (!_interpolate || !_tracker || repeatInterval == 0)
+		return;
+
+	Actor *a = getActor(_itemNum);
+	if (!a)
+		return;
+
+	const uint32 remainder = MIN<uint32>(_timeAccumulator, repeatInterval - 1);
+	const int32 subRepeat256 = (remainder * 256) / repeatInterval;
+	const int32 repeat256 = (_repeatCounter * 256) + subRepeat256;
+
+	Point3 pt = a->getLocation();
+	Point3 target = _tracker->getInterpolatedPositionFixed(repeat256);
+
+	if (pt == target)
+		return;
+
+	a->collideMove(target.x, target.y, target.z, false, true);
+	a->setFrame(_tracker->getFrame());
 }
 
 void ActorAnimProcess::doSpecial() {
@@ -722,6 +790,10 @@ bool ActorAnimProcess::loadData(Common::ReadStream *rs, uint32 version) {
 		if (!_tracker->load(rs, version))
 			return false;
 	}
+
+	_timeAccumulator = 0;
+	Ultima8Engine *engine = Ultima8Engine::get_instance();
+	_lastFastTick = engine ? engine->getFastTicks() : 0;
 
 	return true;
 }

@@ -70,6 +70,7 @@ public:
 	}
 
 	Point3 getInterpolatedPosition(int fc) const;
+	Point3 getInterpolatedPositionFixed(int32 fc256) const;
 
 	//! get the difference between current position and previous position
 	void getSpeed(int32 &dx, int32 &dy, int32 &dz) const;
