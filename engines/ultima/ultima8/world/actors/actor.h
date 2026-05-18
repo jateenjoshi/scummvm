@@ -482,6 +482,10 @@ protected:
 	void receiveHitU8(uint16 other, Direction dir, int damage, uint16 type);
 	void receiveHitCru(uint16 other, Direction dir, int damage, uint16 type);
 
+	//! U8 "call for help": alert nearby allied NPCs who consider \p target
+	//! an enemy, putting them into combat against \p target.
+	void callForHelpU8(ObjId target);
+
 	void setInCombatU8();
 	void setInCombatCru(int activity);
 
