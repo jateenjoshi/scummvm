@@ -74,6 +74,7 @@
 #include "ultima/ultima8/world/snap_process.h"
 #include "ultima/ultima8/world/crosshair_process.h"
 #include "ultima/ultima8/world/actors/pathfinder_process.h"
+#include "ultima/ultima8/world/actors/click_attack_process.h"
 #include "ultima/ultima8/world/actors/u8_avatar_mover_process.h"
 #include "ultima/ultima8/world/actors/cru_avatar_mover_process.h"
 #include "ultima/ultima8/world/actors/cru_pathfinder_process.h"
@@ -227,6 +228,8 @@ Common::Error Ultima8Engine::initialize() {
 							  ProcessLoader<QuickAvatarMoverProcess>::load);
 	_kernel->addProcessLoader("PathfinderProcess",
 							  ProcessLoader<PathfinderProcess>::load);
+	_kernel->addProcessLoader("ClickAttackProcess",
+							  ProcessLoader<ClickAttackProcess>::load);
 	_kernel->addProcessLoader("CruPathfinderProcess",
 							  ProcessLoader<CruPathfinderProcess>::load);
 	_kernel->addProcessLoader("SpriteProcess",
@@ -974,6 +977,19 @@ void Ultima8Engine::handleActionDown(KeybindingAction action) {
 			av->useInventoryItem(833);
 		}
 		break;
+	case ACTION_TOGGLE_INVINCIBILITY: {
+		MainActor *av = getMainActor();
+		if (av) {
+			if (av->hasActorFlags(Actor::ACT_INVINCIBLE)) {
+				av->clearActorFlag(Actor::ACT_INVINCIBLE);
+				debug(1, "Avatar invincibility off");
+			} else {
+				av->setActorFlag(Actor::ACT_INVINCIBLE);
+				debug(1, "Avatar invincibility on");
+			}
+		}
+		break;
+	}
 	case ACTION_INVENTORY:
 		if (!isAvatarInStasis()) {
 			MainActor *av = getMainActor();

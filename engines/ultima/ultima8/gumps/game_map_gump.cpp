@@ -36,8 +36,11 @@
 #include "ultima/ultima8/world/get_object.h"
 #include "ultima/ultima8/world/actors/avatar_mover_process.h"
 #include "ultima/ultima8/world/actors/pathfinder_process.h"
+#include "ultima/ultima8/world/actors/click_attack_process.h"
 #include "ultima/ultima8/world/missile_tracker.h"
 #include "ultima/ultima8/world/split_item_process.h"
+#include "ultima/ultima8/world/loop_script.h"
+#include "ultima/ultima8/usecode/uc_list.h"
 
 namespace Ultima {
 namespace Ultima8 {
@@ -327,13 +330,80 @@ void GameMapGump::onMouseUp(int button, int32 mx, int32 my) {
 	}
 }
 
+// Pick the closest live hostile actor within `radius` of (x, y), other
+// than the avatar themselves. Used by combat-mode left-click to decide
+// who to attack at the end of a pathfind.
+static ObjId findClosestHostileNear(int32 x, int32 y, int radius, const Actor *avatar) {
+	UCList itemlist(2);
+	LOOPSCRIPT(script, LS_TOKEN_TRUE);
+	CurrentMap *cm = World::get_instance()->getCurrentMap();
+	cm->areaSearch(&itemlist, script, sizeof(script), nullptr, radius, false, x, y);
+
+	ObjId closest = 0;
+	int64 closestD2 = -1;
+	for (uint i = 0; i < itemlist.getSize(); i++) {
+		Actor *a = getActor(itemlist.getuint16(i));
+		if (!a || a == avatar || a->isDead())
+			continue;
+		if ((a->getEnemyAlignment() & avatar->getAlignment()) == 0)
+			continue;
+		Point3 pt = a->getLocation();
+		int64 dx = pt.x - x;
+		int64 dy = pt.y - y;
+		int64 d2 = dx * dx + dy * dy;
+		if (closestD2 < 0 || d2 < closestD2) {
+			closestD2 = d2;
+			closest = a->getObjId();
+		}
+	}
+	return closest;
+}
+
 void GameMapGump::onMouseClick(int button, int32 mx, int32 my) {
 	MainActor *avatar = getMainActor();
 	switch (button) {
 	case Mouse::BUTTON_LEFT: {
-		if (avatar->isInCombat()) break;
-
 		if (Mouse::get_instance()->isMouseDownEvent(Mouse::BUTTON_RIGHT)) break;
+
+		if (avatar->isInCombat() && !Ultima8Engine::get_instance()->isAvatarInStasis()) {
+			// Diablo-style click-to-attack: pathfind to the clicked spot;
+			// if a hostile actor sits at (or near) the destination, attack
+			// them on arrival.
+			Point3 coords;
+			int32 cmx = mx;
+			int32 cmy = my;
+			ParentToGump(cmx, cmy);
+			uint16 objID = TraceCoordinates(cmx, cmy, coords);
+
+			// Prefer the directly-clicked actor if it's a hostile; otherwise
+			// scan the area around the click for one.
+			ObjId targetId = 0;
+			Actor *clicked = getActor(objID);
+			if (clicked && clicked != avatar && !clicked->isDead() &&
+				(clicked->getEnemyAlignment() & avatar->getAlignment()) != 0) {
+				targetId = clicked->getObjId();
+			} else {
+				// ~3 tiles search radius around the click
+				targetId = findClosestHostileNear(coords.x, coords.y, 96, avatar);
+			}
+
+			// Cancel any previous pathfind/click-attack pair on the avatar.
+			Kernel *kernel = Kernel::get_instance();
+			kernel->killProcesses(avatar->getObjId(),
+								  PathfinderProcess::PATHFINDER_PROC_TYPE, true);
+			kernel->killProcesses(avatar->getObjId(),
+								  ClickAttackProcess::CLICK_ATTACK_PROC_TYPE, true);
+
+			PathfinderProcess *pf = new PathfinderProcess(avatar, coords);
+			ProcId pfPid = kernel->addProcess(pf);
+
+			if (targetId) {
+				ClickAttackProcess *cap = new ClickAttackProcess(avatar, targetId);
+				kernel->addProcess(cap);
+				cap->waitFor(pfPid);
+			}
+			break;
+		}
 
 		uint16 objID = TraceObjId(mx, my);
 		Item *item = getItem(objID);
