@@ -342,17 +342,26 @@ void GameMapGump::run() {
 
 	// Only re-route once the cursor's world point has drifted about a
 	// tile from the current goal; if it hasn't (arrived, or the path
-	// failed), don't respawn the pathfinder every frame.
+	// failed), don't re-path every frame.
 	static const int32 kSteerRepathDist = 32;
 	int32 dx = coords.x - _leftClickTarget.x;
 	int32 dy = coords.y - _leftClickTarget.y;
 	if (dx * dx + dy * dy <= kSteerRepathDist * kSteerRepathDist)
 		return;
 
+	// Retarget the live pathfinder when there is one — recomputing the
+	// path in place keeps the current step animation running, so the walk
+	// doesn't hitch on every re-route.
 	Kernel *kernel = Kernel::get_instance();
-	kernel->killProcesses(avatar->getObjId(),
-	                      PathfinderProcess::PATHFINDER_PROC_TYPE, true);
-	kernel->addProcess(new PathfinderProcess(avatar, coords));
+	PathfinderProcess *pf = dynamic_cast<PathfinderProcess *>(kernel->findProcess(
+		avatar->getObjId(), PathfinderProcess::PATHFINDER_PROC_TYPE));
+	if (pf) {
+		pf->retarget(coords);
+	} else {
+		kernel->addProcess(new PathfinderProcess(avatar, coords));
+	}
+	// Even on pathfind failure, remember the attempted goal so an
+	// unreachable point isn't re-tried every frame.
 	_leftClickTarget = coords;
 }
 
