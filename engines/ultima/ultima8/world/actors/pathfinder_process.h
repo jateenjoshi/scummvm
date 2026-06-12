@@ -36,7 +36,9 @@ class PathfinderProcess : public Process {
 public:
 	PathfinderProcess();
 	PathfinderProcess(Actor *actor, ObjId item, bool hit = false);
-	PathfinderProcess(Actor *actor, const Point3 &target);
+	//! Pathfind to a point. With allowPartial, an unreachable target
+	//! walks to the closest reachable point instead of failing.
+	PathfinderProcess(Actor *actor, const Point3 &target, bool allowPartial = false);
 	~PathfinderProcess() override;
 
 	ENABLE_RUNTIME_CLASSTYPE()
@@ -57,6 +59,9 @@ protected:
 	Point3 _target;
 	ObjId _targetItem;
 	bool _hitMode;
+	// Walk to the closest reachable point when the target is unreachable
+	// (point targets only; transient, not saved).
+	bool _allowPartial;
 
 	Common::Array<PathfindingAction> _path;
 	unsigned int _currentStep;

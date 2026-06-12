@@ -78,8 +78,10 @@ public:
 	//! try to reach the target by pathfinding
 	bool canReach();
 
-	//! pathfind. If true, the found path is returned in path
-	bool pathfind(Common::Array<PathfindingAction> &path);
+	//! pathfind. If true, the found path is returned in path.
+	//! With allowPartial, an unreachable target yields a path to the
+	//! closest reachable point explored instead of failing.
+	bool pathfind(Common::Array<PathfindingAction> &path, bool allowPartial = false);
 
 #ifdef DEBUG_PATHFINDER
 	static ObjId _visualDebugActor;
@@ -103,6 +105,7 @@ protected:
 	Common::Array<PathNode *> _cleanupNodes;
 
 	bool alreadyVisited(const Point3 &pt) const;
+	void createPath(PathNode *node, Common::Array<PathfindingAction> &path) const;
 	void newNode(PathNode *oldnode, PathfindingState &state,
 				 unsigned int steps);
 	void expandNode(PathNode *node);

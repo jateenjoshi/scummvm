@@ -493,7 +493,48 @@ void Pathfinder::expandNode(PathNode *node) {
 	}
 }
 
-bool Pathfinder::pathfind(Common::Array<PathfindingAction> &path) {
+void Pathfinder::createPath(PathNode *node, Common::Array<PathfindingAction> &path) const {
+	// find path length
+	const PathNode *n = node;
+	unsigned int length = 0;
+	while (n->parent) {
+		n = n->parent;
+		length++;
+	}
+
+	debugC(kDebugPath, "Pathfinder: path found (length = %u)", length);
+
+	unsigned int i = length;
+	if (length > 0) length++; // add space for final 'stand' action
+	path.resize(length);
+
+	// now backtrack through the _nodes to assemble the final animation
+	while (node->parent) {
+		PathfindingAction action;
+		action._action = node->state._lastAnim;
+		action._direction = node->state._direction;
+		action._steps = node->stepsfromparent;
+		path[--i] = action;
+
+		debugC(kDebugPath, "anim = %d, dir = %d, steps = %d",
+			node->state._lastAnim, node->state._direction, node->stepsfromparent);
+
+		//TODO: check how turns work
+		//TODO: append final 'stand' animation
+
+		node = node->parent;
+	}
+
+	if (length) {
+		if (node->state._combat)
+			path[length - 1]._action = Animation::combatStand;
+		else
+			path[length - 1]._action = Animation::stand;
+		path[length - 1]._direction = path[length - 2]._direction;
+	}
+}
+
+bool Pathfinder::pathfind(Common::Array<PathfindingAction> &path, bool allowPartial) {
 	if (_targetItem) {
 		debugC(kDebugPath, "Actor %u pathfinding to item %u", _actor->getObjId(), _targetItem->getObjId());
 		debugC(kDebugPath, "Target Item: %s", _targetItem->dumpInfo().c_str());
@@ -531,6 +572,11 @@ bool Pathfinder::pathfind(Common::Array<PathfindingAction> &path) {
 	bool found = false;
 	uint32 starttime = g_system->getMillis();
 
+	// Closest node to the target seen so far, for the partial-path
+	// fallback when the target itself turns out to be unreachable.
+	PathNode *bestNode = nullptr;
+	unsigned int bestSqrDist = 0;
+
 	while (expandedNodes < NODELIMIT_MAX && !_nodes.empty() && !found) {
 		// Take a copy here as the pop() below deletes the old node
 		PathNode *node = new PathNode(*_nodes.top());
@@ -543,48 +589,19 @@ bool Pathfinder::pathfind(Common::Array<PathfindingAction> &path) {
 
 		if (checkTarget(node)) {
 			// done!
-
-			// find path length
-			const PathNode *n = node;
-			unsigned int length = 0;
-			while (n->parent) {
-				n = n->parent;
-				length++;
-			}
-
-			debugC(kDebugPath, "Pathfinder: path found (length = %u)", length);
-
-			unsigned int i = length;
-			if (length > 0) length++; // add space for final 'stand' action
-			path.resize(length);
-
-			// now backtrack through the _nodes to assemble the final animation
-			while (node->parent) {
-				PathfindingAction action;
-				action._action = node->state._lastAnim;
-				action._direction = node->state._direction;
-				action._steps = node->stepsfromparent;
-				path[--i] = action;
-
-				debugC(kDebugPath, "anim = %d, dir = %d, steps = %d",
-					node->state._lastAnim, node->state._direction, node->stepsfromparent);
-
-				//TODO: check how turns work
-				//TODO: append final 'stand' animation
-
-				node = node->parent;
-			}
-
-			if (length) {
-				if (node->state._combat)
-					path[length - 1]._action = Animation::combatStand;
-				else
-					path[length - 1]._action = Animation::stand;
-				path[length - 1]._direction = path[length - 2]._direction;
-			}
-
+			createPath(node, path);
 			_expandTime = g_system->getMillis() - starttime;
 			return true;
+		}
+
+		if (allowPartial) {
+			int xd = _target.x - node->state._point.x + _actorXd / 2;
+			int yd = _target.y - node->state._point.y + _actorYd / 2;
+			unsigned int sqrdist = xd * xd + yd * yd;
+			if (!bestNode || sqrdist < bestSqrDist) {
+				bestNode = node;
+				bestSqrDist = sqrdist;
+			}
 		}
 
 		expandNode(node);
@@ -597,6 +614,15 @@ bool Pathfinder::pathfind(Common::Array<PathfindingAction> &path) {
 	}
 
 	_expandTime = g_system->getMillis() - starttime;
+
+	// Target unreachable (or search maxed out): head for the closest
+	// point the search did reach, if that's any improvement at all.
+	if (allowPartial && bestNode && bestNode->parent) {
+		debugC(kDebugPath, "Pathfinder: target unreachable, walking to closest point (sqrdist %u)",
+			bestSqrDist);
+		createPath(bestNode, path);
+		return true;
+	}
 
 	static int32 pfcalls = 0;
 	static int32 pftotaltime = 0;
