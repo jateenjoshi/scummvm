@@ -84,6 +84,8 @@
 #include "ultima/ultima8/world/actors/avatar_death_process.h"
 #include "ultima/ultima8/world/actors/surrender_process.h"
 #include "ultima/ultima8/world/actors/combat_process.h"
+#include "ultima/ultima8/world/item_factory.h"
+#include "ultima/ultima8/world/current_map.h"
 #include "ultima/ultima8/world/actors/guard_process.h"
 #include "ultima/ultima8/world/actors/attack_process.h"
 #include "ultima/ultima8/world/actors/auto_firer_process.h"
@@ -138,7 +140,7 @@ Ultima8Engine::Ultima8Engine(OSystem *syst, const Ultima::UltimaGameDescription 
 		_kernel(nullptr), _objectManager(nullptr), _mouse(nullptr), _ucMachine(nullptr),
 		_screen(nullptr), _fontManager(nullptr), _paletteManager(nullptr), _gameData(nullptr),
 		_world(nullptr), _desktopGump(nullptr), _gameMapGump(nullptr), _avatarMoverProcess(nullptr),
-		_frameSkip(false), _frameLimit(true), _interpolate(true), _animationRate(100),
+		_frameSkip(false), _frameLimit(true), _interpolate(true), _animationRate(3000),
 		_avatarInStasis(false), _cruStasis(false), _showEditorItems(false), _inversion(0),
 		_showTouching(false), _hackMoverEnabled(false), _timeOffset(0),
 		_hasCheated(false), _cheatsEnabled(false),
@@ -638,6 +640,8 @@ Common::Error Ultima8Engine::runGame() {
 	while (_isRunning) {
 		_inBetweenFrame = true;  // Will get set false if it's not an _inBetweenFrame
 
+		_frameLimit = false;
+
 		if (!_frameLimit) {
 			for (unsigned int tick = 0; tick < Kernel::TICKS_PER_FRAME; tick++) {
 				_kernel->runProcesses();
@@ -694,7 +698,7 @@ Common::Error Ultima8Engine::runGame() {
 		}
 
 		// Do a delay
-		g_system->delayMillis(5);
+		//g_system->delayMillis(5);
 	}
 	return Common::kNoError;
 }
@@ -990,6 +994,11 @@ void Ultima8Engine::handleActionDown(KeybindingAction action) {
 		}
 		break;
 	}
+	case ACTION_SPAWN_GUARDS:
+		if (!isAvatarInStasis() && GAME_IS_U8) {
+			spawnDebugGuards();
+		}
+		break;
 	case ACTION_INVENTORY:
 		if (!isAvatarInStasis()) {
 			MainActor *av = getMainActor();
@@ -1147,6 +1156,66 @@ void Ultima8Engine::handleActionDown(KeybindingAction action) {
 	default:
 		break;
 	}
+}
+
+void Ultima8Engine::spawnDebugGuards() {
+	static const uint32 kGuardShape = 574; // Tenebrae guard
+	static const int kNumGuards = 4;
+	static const int kMinRadius = 96;  // ~3 tiles
+	static const int kMaxRadius = 224; // ~7 tiles
+	static const int kMaxPlacementAttempts = 24;
+
+	MainActor *av = getMainActor();
+	if (!av)
+		return;
+
+	Point3 avPt = av->getLocation();
+	uint16 mapNum = World::get_instance()->getCurrentMap()->getNum();
+	Common::RandomSource &rs = getRandomSource();
+
+	int spawned = 0;
+	for (int i = 0; i < kNumGuards; i++) {
+		Actor *guard = ItemFactory::createActor(kGuardShape, 0, 0,
+		                                        Item::FLG_IN_NPC_LIST,
+		                                        0, 0, 0, true);
+		if (!guard) {
+			warning("spawnDebugGuards: createActor failed");
+			continue;
+		}
+		if (!guard->loadMonsterStats()) {
+			warning("spawnDebugGuards: loadMonsterStats failed for shape %u", kGuardShape);
+		}
+		guard->setMapNum(mapNum);
+		guard->setNpcNum(guard->getObjId());
+
+		// Rejection-sample a point in the annulus [kMinRadius, kMaxRadius]
+		// around the avatar; retry until we find one the guard can stand on.
+		bool placed = false;
+		for (int attempt = 0; attempt < kMaxPlacementAttempts; attempt++) {
+			int dx = static_cast<int>(rs.getRandomNumberRng(0, 2 * kMaxRadius)) - kMaxRadius;
+			int dy = static_cast<int>(rs.getRandomNumberRng(0, 2 * kMaxRadius)) - kMaxRadius;
+			int d2 = dx * dx + dy * dy;
+			if (d2 > kMaxRadius * kMaxRadius)
+				continue;
+			if (d2 < kMinRadius * kMinRadius)
+				continue;
+			int32 gx = avPt.x + dx;
+			int32 gy = avPt.y + dy;
+			int32 gz = avPt.z;
+			if (!guard->canExistAt(gx, gy, gz))
+				continue;
+			guard->move(gx, gy, gz);
+			placed = true;
+			break;
+		}
+		if (!placed) {
+			guard->destroy();
+			continue;
+		}
+
+		spawned++;
+	}
+	debug(1, "spawnDebugGuards: spawned %d/%d Tenebrae guards", spawned, kNumGuards);
 }
 
 void Ultima8Engine::handleActionUp(KeybindingAction action) {

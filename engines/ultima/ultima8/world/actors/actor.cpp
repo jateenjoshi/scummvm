@@ -67,6 +67,14 @@ namespace Ultima8 {
 
 static const unsigned int BACKPACK_SHAPE = 529;
 
+// Tracks the most recent summon-demon batch so that when the usecode
+// later calls I_setTarget on the primary, the same target can be applied
+// to the extra demons spawned alongside it.
+static const int kMaxDemonExtras = 4;
+static ObjId g_lastDemonPrimary = 0;
+static ObjId g_lastDemonExtras[kMaxDemonExtras] = {};
+static int g_lastDemonExtraCount = 0;
+
 DEFINE_RUNTIME_CLASSTYPE_CODE(Actor)
 
 Actor::Actor() : _strength(0), _dexterity(0), _intelligence(0),
@@ -1281,9 +1289,7 @@ void Actor::receiveHitU8(uint16 other, Direction dir, int damage, uint16 damage_
 		assert(cp);
 		cp->setTarget(target);
 
-		if (target == kMainActorId) {
-			// call for help
-		}
+		callForHelpU8(target);
 	}
 
 	// Knockback disabled: no stumbleBackwards on hit. The combatStand /
@@ -1297,6 +1303,42 @@ void Actor::receiveHitU8(uint16 other, Direction dir, int damage, uint16 damage_
 			doAnim(Animation::combatStand, dir);
 		else
 			doAnim(Animation::stand, dir);
+	}
+}
+
+void Actor::callForHelpU8(ObjId target) {
+	const Actor *targetActor = getActor(target);
+	if (!targetActor)
+		return;
+
+	UCList itemlist(2);
+	LOOPSCRIPT(script, LS_TOKEN_TRUE);
+	CurrentMap *cm = World::get_instance()->getCurrentMap();
+	cm->areaSearch(&itemlist, script, sizeof(script), this, 1536, false);
+
+	for (unsigned int i = 0; i < itemlist.getSize(); ++i) {
+		ObjId npcId = itemlist.getuint16(i);
+		if (npcId == _objId || npcId == target || npcId == kMainActorId)
+			continue;
+
+		Actor *npc = getActor(npcId);
+		if (!npc)
+			continue;
+		if (npc->isDead() || npc->hasActorFlags(ACT_FEIGNDEATH))
+			continue;
+		if (npc->isInCombat())
+			continue;
+		// only allies (share at least one alignment bit) respond
+		if ((npc->getAlignment() & _alignment) == 0)
+			continue;
+		// and only if they actually consider the target hostile
+		if ((npc->getEnemyAlignment() & targetActor->getAlignment()) == 0)
+			continue;
+
+		npc->setInCombatU8();
+		CombatProcess *npcCp = npc->getCombatProcess();
+		if (npcCp)
+			npcCp->setTarget(target);
 	}
 }
 
@@ -2349,6 +2391,25 @@ uint32 Actor::I_setTarget(const uint8 *args, unsigned int /*argsize*/) {
 		}
 
 		cp->setTarget(target);
+
+		// If this is the primary of a recent summon-demon batch, propagate
+		// the same target to the extras and consume the batch.
+		if (actor->getObjId() == g_lastDemonPrimary && g_lastDemonExtraCount > 0) {
+			for (int i = 0; i < g_lastDemonExtraCount; i++) {
+				Actor *sibling = getActor(g_lastDemonExtras[i]);
+				if (!sibling || sibling->isDead())
+					continue;
+				CombatProcess *scp = sibling->getCombatProcess();
+				if (!scp) {
+					sibling->setInCombatU8();
+					scp = sibling->getCombatProcess();
+				}
+				if (scp)
+					scp->setTarget(target);
+			}
+			g_lastDemonPrimary = 0;
+			g_lastDemonExtraCount = 0;
+		}
 	} else {
 		if (actor->isDead() || actor->getObjId() == kMainActorId)
 			return 0;
@@ -2599,6 +2660,56 @@ uint32 Actor::I_createActor(const uint8 *args, unsigned int /*argsize*/) {
 #if 0
 	debugC(kDebugActor, "I_createActor: created actor #%u shape %u frame %u", objID, shape, frame);
 #endif
+
+	// Summon-demon boost: when usecode creates a demon (shape 96), spawn
+	// four additional demons in a ring around the avatar so the spell
+	// produces five demons rather than one.
+	static const uint32 kDemonShape = 96;
+	if (shape == kDemonShape) {
+		static const int kExtraDemons = kMaxDemonExtras;
+		static const int kMinRadius = 64;
+		static const int kMaxRadius = 192;
+		static const int kMaxPlacementAttempts = 16;
+
+		// Start a fresh batch; siblings get target-bound in I_setTarget.
+		g_lastDemonPrimary = objID;
+		g_lastDemonExtraCount = 0;
+
+		Actor *av = getMainActor();
+		if (av) {
+			Point3 avPt = av->getLocation();
+			Common::RandomSource &rs = Ultima8Engine::get_instance()->getRandomSource();
+			for (int i = 0; i < kExtraDemons; i++) {
+				Actor *extra = createActor(shape, frame);
+				if (!extra)
+					continue;
+				bool placed = false;
+				for (int attempt = 0; attempt < kMaxPlacementAttempts; attempt++) {
+					int dx = static_cast<int>(rs.getRandomNumberRng(0, 2 * kMaxRadius)) - kMaxRadius;
+					int dy = static_cast<int>(rs.getRandomNumberRng(0, 2 * kMaxRadius)) - kMaxRadius;
+					int d2 = dx * dx + dy * dy;
+					if (d2 > kMaxRadius * kMaxRadius)
+						continue;
+					if (d2 < kMinRadius * kMinRadius)
+						continue;
+					int32 gx = avPt.x + dx;
+					int32 gy = avPt.y + dy;
+					int32 gz = avPt.z;
+					if (!extra->canExistAt(gx, gy, gz))
+						continue;
+					extra->move(gx, gy, gz);
+					placed = true;
+					break;
+				}
+				if (placed) {
+					if (g_lastDemonExtraCount < kMaxDemonExtras)
+						g_lastDemonExtras[g_lastDemonExtraCount++] = extra->getObjId();
+				} else {
+					extra->destroy();
+				}
+			}
+		}
+	}
 
 	return objID;
 }

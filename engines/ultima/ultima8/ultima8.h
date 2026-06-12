@@ -202,6 +202,10 @@ public:
 	void handleActionDown(KeybindingAction action);
 	void handleActionUp(KeybindingAction action);
 
+	//! Debug: spawn a ring of persistent Tenebrae guards around the avatar
+	//! and aggro them onto the player.
+	void spawnDebugGuards();
+
 	void paint();
 
 	static const int U8_DEFAULT_SCREEN_WIDTH = 320;

@@ -504,6 +504,9 @@ uint16 MainActor::getDamageType() const {
 }
 
 int MainActor::getDamageAmount() const {
+	// Avatar attacks scale by this multiplier (debug / playtest knob).
+	static const int kAvatarDamageMultiplier = 4;
+
 	Common::RandomSource &rs = Ultima8Engine::get_instance()->getRandomSource();
 	int damage = 0;
 
@@ -520,7 +523,7 @@ int MainActor::getDamageAmount() const {
 
 		damage = rs.getRandomNumber(getStr() / 2) + kick_bonus;
 
-		return damage;
+		return damage * kAvatarDamageMultiplier;
 
 	}
 
@@ -538,14 +541,14 @@ int MainActor::getDamageAmount() const {
 
 		damage = rs.getRandomNumber(mod) + base + getStr() / 5;
 
-		return damage;
+		return damage * kAvatarDamageMultiplier;
 	}
 
 	// no weapon?
 
 	damage = rs.getRandomNumber(getStr() / 2) + 1;
 
-	return damage;
+	return damage * kAvatarDamageMultiplier;
 }
 
 void MainActor::setInCombat(int activity) {

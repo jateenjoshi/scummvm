@@ -29,10 +29,11 @@ namespace Ultima8 {
 
 class Actor;
 
-//! Fires a single attack swing from the avatar at a pre-resolved target.
-//! Intended to be chained after a PathfinderProcess via waitFor, so that
-//! a left-click in combat mode walks the avatar to the click location
-//! and then swings at whoever was identified at click time.
+//! Swings at a pre-resolved target. Chained after a PathfinderProcess via
+//! waitFor so that a left-click in combat mode walks the avatar to the
+//! target and then attacks. After the first swing (the initial click),
+//! the process continues to swing each iteration as long as the left
+//! mouse button remains held and the target is still valid.
 class ClickAttackProcess : public Process {
 public:
 	ClickAttackProcess();
@@ -49,6 +50,7 @@ public:
 
 private:
 	ObjId _target;
+	bool _firstSwing;
 };
 
 } // End of namespace Ultima8
