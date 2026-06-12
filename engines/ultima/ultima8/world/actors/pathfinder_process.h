@@ -47,6 +47,12 @@ public:
 	bool loadData(Common::ReadStream *rs, uint32 version);
 	void saveData(Common::WriteStream *ws) override;
 
+	//! Recompute the path toward a new destination without tearing the
+	//! process down, so the in-flight step animation continues smoothly.
+	//! Returns false (leaving the current path untouched) if no path to
+	//! the new target exists.
+	bool retarget(const Point3 &target);
+
 protected:
 	Point3 _target;
 	ObjId _targetItem;
