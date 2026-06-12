@@ -37,7 +37,7 @@ DEFINE_RUNTIME_CLASSTYPE_CODE(PathfinderProcess)
 // constantly while steering (and self-correct via partial paths), so a
 // deep search isn't worth a frame hitch — especially against an
 // unreachable target, which always burns the entire budget.
-static const uint32 CLICK_PATH_BUDGET_MS = 40;
+static const uint32 CLICK_PATH_BUDGET_MS = 10;
 
 PathfinderProcess::PathfinderProcess() : Process(),
 		_currentStep(0), _targetItem(0), _hitMode(false),
