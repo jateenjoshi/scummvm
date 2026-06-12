@@ -31,6 +31,7 @@
 #include "ultima/ultima8/gfx/shape.h"
 #include "ultima/ultima8/gfx/shape_frame.h"
 #include "ultima/ultima8/gumps/gump.h"
+#include "ultima/ultima8/gumps/game_map_gump.h"
 #include "ultima/ultima8/kernel/kernel.h"
 #include "ultima/ultima8/misc/direction_util.h"
 #include "ultima/ultima8/world/actors/avatar_mover_process.h"
@@ -416,6 +417,16 @@ void Mouse::startDragging(int startx, int starty) {
 		bool ok = !Ultima8Engine::get_instance()->isAvatarInStasis() &&
 			gump->StartDraggingItem(item, gx, gy);
 		if (!ok) {
+			if (gump == Ultima8Engine::get_instance()->getGameMapGump()) {
+				// Undraggable world item: with left-click-to-move, holding
+				// the button while the avatar walks lands here for whatever
+				// was under the press point (usually the floor). Give up on
+				// dragging without pausing the kernel or showing the
+				// invalid-drag cursor.
+				_dragging = DRAG_CANCELLED;
+				_dragging_objId = 0;
+				return;
+			}
 			_dragging = DRAG_INVALID;
 		} else {
 			_dragging = DRAG_OK;
@@ -487,6 +498,12 @@ void Mouse::moveDragging(int mx, int my) {
 
 void Mouse::stopDragging(int mx, int my) {
 	debugC(kDebugObject, "Dropping object %u", _dragging_objId);
+
+	if (_dragging == DRAG_CANCELLED) {
+		// Abandoned game-map drag: nothing was paused or pushed.
+		_dragging = DRAG_NOT;
+		return;
+	}
 
 	Gump *gump = getGump(_dragging_objId);
 	Item *item = getItem(_dragging_objId);
