@@ -386,14 +386,21 @@ Gump *GameMapGump::onMouseDown(int button, int32 mx, int32 my) {
 			if (clickedActor == avatar)
 				clickedActor = nullptr;
 
-			kernel->killProcesses(avatar->getObjId(),
-			                      PathfinderProcess::PATHFINDER_PROC_TYPE, true);
-
 			if (clickedActor && !clickedActor->isDead()) {
 				// Pathfind to an actor — stops at adjacent tile.
+				kernel->killProcesses(avatar->getObjId(),
+				                      PathfinderProcess::PATHFINDER_PROC_TYPE, true);
 				kernel->addProcess(new PathfinderProcess(avatar, objID, false));
 			} else {
-				kernel->addProcess(new PathfinderProcess(avatar, coords));
+				// Retarget a live pathfinder where possible so repeated
+				// clicks don't restart the walk cycle mid-step.
+				PathfinderProcess *pf = dynamic_cast<PathfinderProcess *>(kernel->findProcess(
+					avatar->getObjId(), PathfinderProcess::PATHFINDER_PROC_TYPE));
+				if (pf) {
+					pf->retarget(coords);
+				} else {
+					kernel->addProcess(new PathfinderProcess(avatar, coords));
+				}
 			}
 
 			_leftClickMove = true;
