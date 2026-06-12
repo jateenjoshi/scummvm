@@ -325,9 +325,13 @@ void GameMapGump::run() {
 	if (!_leftClickMove)
 		return;
 
+	// A held movement click that drifts lands in DRAG_CANCELLED (see
+	// Mouse::startDragging) — that's the normal steering state. Only a
+	// real item drag suspends steering.
 	Mouse *mouse = Mouse::get_instance();
 	if (!mouse->isMouseDownEvent(Mouse::BUTTON_LEFT) ||
-	        mouse->dragging() != Mouse::DRAG_NOT)
+	        (mouse->dragging() != Mouse::DRAG_NOT &&
+	         mouse->dragging() != Mouse::DRAG_CANCELLED))
 		return;
 
 	MainActor *avatar = getMainActor();
