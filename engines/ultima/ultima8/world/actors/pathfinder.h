@@ -81,7 +81,9 @@ public:
 	//! pathfind. If true, the found path is returned in path.
 	//! With allowPartial, an unreachable target yields a path to the
 	//! closest reachable point explored instead of failing.
-	bool pathfind(Common::Array<PathfindingAction> &path, bool allowPartial = false);
+	//! maxMillis caps how long the search may run.
+	bool pathfind(Common::Array<PathfindingAction> &path, bool allowPartial = false,
+	              uint32 maxMillis = 350);
 
 #ifdef DEBUG_PATHFINDER
 	static ObjId _visualDebugActor;

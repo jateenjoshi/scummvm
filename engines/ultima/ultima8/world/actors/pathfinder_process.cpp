@@ -33,6 +33,12 @@ static const unsigned int PATH_FAILED = 0;
 
 DEFINE_RUNTIME_CLASSTYPE_CODE(PathfinderProcess)
 
+// Time budget for click-to-move / hold-to-steer searches. These re-run
+// constantly while steering (and self-correct via partial paths), so a
+// deep search isn't worth a frame hitch — especially against an
+// unreachable target, which always burns the entire budget.
+static const uint32 CLICK_PATH_BUDGET_MS = 40;
+
 PathfinderProcess::PathfinderProcess() : Process(),
 		_currentStep(0), _targetItem(0), _hitMode(false),
 		_target(), _allowPartial(false) {
@@ -87,7 +93,11 @@ PathfinderProcess::PathfinderProcess(Actor *actor, const Point3 &target, bool al
 	pf.init(actor);
 	pf.setTarget(_target);
 
-	bool ok = pf.pathfind(_path, _allowPartial);
+	bool ok;
+	if (_allowPartial)
+		ok = pf.pathfind(_path, true, CLICK_PATH_BUDGET_MS);
+	else
+		ok = pf.pathfind(_path);
 
 	if (!ok) {
 		// can't get there...
@@ -125,7 +135,7 @@ bool PathfinderProcess::retarget(const Point3 &target) {
 	pf.setTarget(target);
 
 	Common::Array<PathfindingAction> newPath;
-	if (!pf.pathfind(newPath, true))
+	if (!pf.pathfind(newPath, true, CLICK_PATH_BUDGET_MS))
 		return false;
 
 	_target = target;
@@ -211,8 +221,13 @@ void PathfinderProcess::run() {
 		} else {
 			pf.setTarget(_target);
 		}
-		if (ok)
-			ok = pf.pathfind(_path, _allowPartial && !_targetItem);
+		if (ok) {
+			bool partial = _allowPartial && !_targetItem;
+			if (partial)
+				ok = pf.pathfind(_path, true, CLICK_PATH_BUDGET_MS);
+			else
+				ok = pf.pathfind(_path);
+		}
 
 		_currentStep = 0;
 		if (!ok) {
