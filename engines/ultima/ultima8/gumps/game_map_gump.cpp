@@ -319,6 +319,38 @@ Gump *GameMapGump::onMouseDown(int button, int32 mx, int32 my) {
 	ParentToGump(sx, sy);
 	GumpToScreenSpace(sx, sy);
 
+	// Diablo-style point-and-click: on left-press, pathfind to the clicked
+	// actor (if any) or to the clicked spot. Done on mouse-down (not -click)
+	// so the avatar starts moving immediately.
+	if (button == Mouse::BUTTON_LEFT) {
+		MainActor *avatar = getMainActor();
+		if (avatar && !Ultima8Engine::get_instance()->isAvatarInStasis()) {
+			int32 cmx = mx, cmy = my;
+			ParentToGump(cmx, cmy);
+			Point3 coords;
+			uint16 objID = TraceCoordinates(cmx, cmy, coords);
+			Kernel *kernel = Kernel::get_instance();
+
+			Actor *clickedActor = getActor(objID);
+			if (clickedActor == avatar)
+				clickedActor = nullptr;
+
+			kernel->killProcesses(avatar->getObjId(),
+			                      PathfinderProcess::PATHFINDER_PROC_TYPE, true);
+
+			if (clickedActor && !clickedActor->isDead()) {
+				// Pathfind to an actor — stops at adjacent tile.
+				kernel->addProcess(new PathfinderProcess(avatar, objID, false));
+			} else {
+				kernel->addProcess(new PathfinderProcess(avatar, coords));
+			}
+
+			AvatarMoverProcess *ampLeft = Ultima8Engine::get_instance()->getAvatarMoverProcess();
+			ampLeft->onMouseDown(button, sx, sy);
+			return this;
+		}
+	}
+
 	AvatarMoverProcess *amp = Ultima8Engine::get_instance()->getAvatarMoverProcess();
 	if (button == Mouse::BUTTON_RIGHT || button == Mouse::BUTTON_LEFT) {
 		amp->onMouseDown(button, sx, sy);
@@ -341,24 +373,11 @@ void GameMapGump::onMouseUp(int button, int32 mx, int32 my) {
 }
 
 void GameMapGump::onMouseClick(int button, int32 mx, int32 my) {
-	MainActor *avatar = getMainActor();
 	switch (button) {
 	case Mouse::BUTTON_LEFT: {
-		if (avatar->isInCombat()) break;
-
-		if (Mouse::get_instance()->isMouseDownEvent(Mouse::BUTTON_RIGHT)) break;
-
-		uint16 objID = TraceObjId(mx, my);
-		Item *item = getItem(objID);
-		if (item) {
-			debugC(kDebugObject, "%s", item->dumpInfo().c_str());
-
-			if (Ultima8Engine::get_instance()->isAvatarInStasis()) {
-				debugC(kDebugObject, "Can't look: avatarInStasis");
-			} else {
-				item->callUsecodeEvent_look();
-			}
-		}
+		// Left-click pathfind/movement is fired on mouse-down (see
+		// onMouseDown above) so the avatar starts moving immediately.
+		// Use double-click (onMouseDouble) for use/interact.
 		break;
 	}
 	case Mouse::BUTTON_MIDDLE: {
