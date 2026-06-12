@@ -49,14 +49,14 @@ int GameMapGump::_gridlines = 0;
 
 GameMapGump::GameMapGump() :
 	Gump(), _displayDragging(false), _displayList(0), _draggingShape(0),
-		_draggingFrame(0), _draggingFlags(0) {
+		_draggingFrame(0), _draggingFlags(0), _leftClickMove(false) {
 	_displayList = new ItemSorter(2048);
 }
 
 GameMapGump::GameMapGump(int x, int y, int width, int height) :
 		Gump(x, y, width, height, 0, FLAG_DONT_SAVE | FLAG_CORE_GUMP, LAYER_GAMEMAP),
 		_displayList(0), _displayDragging(false), _draggingShape(0), _draggingFrame(0),
-		_draggingFlags(0) {
+		_draggingFlags(0), _leftClickMove(false) {
 	// Offset the gump. We want 0,0 to be the centre
 	_dims.moveTo(-_dims.width() / 2, -_dims.height() / 2);
 
@@ -265,6 +265,48 @@ bool GameMapGump::GetLocationOfItem(uint16 itemid, int32 &gx, int32 &gy,
 	return true;
 }
 
+void GameMapGump::run() {
+	Gump::run();
+
+	// Hold-to-steer: while the left button stays down after a movement
+	// click, keep re-routing toward whatever world point is under the
+	// cursor. The point under a stationary cursor drifts as the camera
+	// follows the avatar, so this naturally keeps walking in the held
+	// direction, Diablo-style.
+	if (!_leftClickMove)
+		return;
+
+	Mouse *mouse = Mouse::get_instance();
+	if (!mouse->isMouseDownEvent(Mouse::BUTTON_LEFT) ||
+	        mouse->dragging() != Mouse::DRAG_NOT)
+		return;
+
+	MainActor *avatar = getMainActor();
+	if (!avatar || Ultima8Engine::get_instance()->isAvatarInStasis())
+		return;
+
+	int32 mx, my;
+	mouse->getMouseCoords(mx, my);
+	ScreenSpaceToGump(mx, my);
+	Point3 coords;
+	TraceCoordinates(mx, my, coords);
+
+	// Only re-route once the cursor's world point has drifted about a
+	// tile from the current goal; if it hasn't (arrived, or the path
+	// failed), don't respawn the pathfinder every frame.
+	static const int32 kSteerRepathDist = 32;
+	int32 dx = coords.x - _leftClickTarget.x;
+	int32 dy = coords.y - _leftClickTarget.y;
+	if (dx * dx + dy * dy <= kSteerRepathDist * kSteerRepathDist)
+		return;
+
+	Kernel *kernel = Kernel::get_instance();
+	kernel->killProcesses(avatar->getObjId(),
+	                      PathfinderProcess::PATHFINDER_PROC_TYPE, true);
+	kernel->addProcess(new PathfinderProcess(avatar, coords));
+	_leftClickTarget = coords;
+}
+
 Gump *GameMapGump::onMouseDown(int button, int32 mx, int32 my) {
 	int32 sx = mx, sy = my;
 	ParentToGump(sx, sy);
@@ -296,6 +338,9 @@ Gump *GameMapGump::onMouseDown(int button, int32 mx, int32 my) {
 				kernel->addProcess(new PathfinderProcess(avatar, coords));
 			}
 
+			_leftClickMove = true;
+			_leftClickTarget = coords;
+
 			AvatarMoverProcess *ampLeft = Ultima8Engine::get_instance()->getAvatarMoverProcess();
 			ampLeft->onMouseDown(button, sx, sy);
 			return this;
@@ -317,6 +362,9 @@ Gump *GameMapGump::onMouseDown(int button, int32 mx, int32 my) {
 }
 
 void GameMapGump::onMouseUp(int button, int32 mx, int32 my) {
+	if (button == Mouse::BUTTON_LEFT)
+		_leftClickMove = false;
+
 	AvatarMoverProcess *amp = Ultima8Engine::get_instance()->getAvatarMoverProcess();
 	if (button == Mouse::BUTTON_RIGHT || button == Mouse::BUTTON_LEFT) {
 		amp->onMouseUp(button);

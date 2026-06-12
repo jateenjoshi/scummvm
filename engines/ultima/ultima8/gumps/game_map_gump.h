@@ -69,6 +69,8 @@ public:
 	void        StopDraggingItem(Item *item, bool moved) override;
 	void        DropItem(Item *item, int mx, int my) override;
 
+	void        run() override;
+
 	Gump       *onMouseDown(int button, int32 mx, int32 my) override;
 	void        onMouseUp(int button, int32 mx, int32 my) override;
 	void        onMouseClick(int button, int32 mx, int32 my) override;
@@ -106,6 +108,12 @@ protected:
 	uint32 _draggingFrame;
 	uint32 _draggingFlags;
 	Point3 _draggingPos;
+
+	// Click-to-move hold-to-steer state (transient, not saved): set while
+	// the left button is held after a movement click, with the world point
+	// the current pathfind is heading for.
+	bool _leftClickMove;
+	Point3 _leftClickTarget;
 
 	static bool _highlightItems;
 	static bool _showFootpads;
