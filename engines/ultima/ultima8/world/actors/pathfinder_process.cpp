@@ -35,12 +35,12 @@ DEFINE_RUNTIME_CLASSTYPE_CODE(PathfinderProcess)
 
 PathfinderProcess::PathfinderProcess() : Process(),
 		_currentStep(0), _targetItem(0), _hitMode(false),
-		_target() {
+		_target(), _allowPartial(false) {
 }
 
 PathfinderProcess::PathfinderProcess(Actor *actor, ObjId itemid, bool hit) :
 		_currentStep(0), _targetItem(itemid), _hitMode(hit),
-		_target() {
+		_target(), _allowPartial(false) {
 	assert(actor);
 	_itemNum = actor->getObjId();
 	_type = PATHFINDER_PROC_TYPE;
@@ -76,9 +76,9 @@ PathfinderProcess::PathfinderProcess(Actor *actor, ObjId itemid, bool hit) :
 	actor->setActorFlag(Actor::ACT_PATHFINDING);
 }
 
-PathfinderProcess::PathfinderProcess(Actor *actor, const Point3 &target) :
+PathfinderProcess::PathfinderProcess(Actor *actor, const Point3 &target, bool allowPartial) :
 		_target(target), _targetItem(0), _currentStep(0),
-		_hitMode(false) {
+		_hitMode(false), _allowPartial(allowPartial) {
 	assert(actor);
 	_itemNum = actor->getObjId();
 	_type = PATHFINDER_PROC_TYPE;
@@ -87,7 +87,7 @@ PathfinderProcess::PathfinderProcess(Actor *actor, const Point3 &target) :
 	pf.init(actor);
 	pf.setTarget(_target);
 
-	bool ok = pf.pathfind(_path);
+	bool ok = pf.pathfind(_path, _allowPartial);
 
 	if (!ok) {
 		// can't get there...
@@ -125,12 +125,13 @@ bool PathfinderProcess::retarget(const Point3 &target) {
 	pf.setTarget(target);
 
 	Common::Array<PathfindingAction> newPath;
-	if (!pf.pathfind(newPath))
+	if (!pf.pathfind(newPath, true))
 		return false;
 
 	_target = target;
 	_targetItem = 0;
 	_hitMode = false;
+	_allowPartial = true;
 	_path = newPath;
 	_currentStep = 0;
 	return true;
@@ -211,7 +212,7 @@ void PathfinderProcess::run() {
 			pf.setTarget(_target);
 		}
 		if (ok)
-			ok = pf.pathfind(_path);
+			ok = pf.pathfind(_path, _allowPartial && !_targetItem);
 
 		_currentStep = 0;
 		if (!ok) {

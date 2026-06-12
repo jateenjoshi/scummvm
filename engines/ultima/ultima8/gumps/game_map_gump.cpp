@@ -362,7 +362,7 @@ void GameMapGump::run() {
 	if (pf) {
 		pf->retarget(coords);
 	} else {
-		kernel->addProcess(new PathfinderProcess(avatar, coords));
+		kernel->addProcess(new PathfinderProcess(avatar, coords, true));
 	}
 	// Even on pathfind failure, remember the attempted goal so an
 	// unreachable point isn't re-tried every frame.
@@ -403,7 +403,7 @@ Gump *GameMapGump::onMouseDown(int button, int32 mx, int32 my) {
 				if (pf) {
 					pf->retarget(coords);
 				} else {
-					kernel->addProcess(new PathfinderProcess(avatar, coords));
+					kernel->addProcess(new PathfinderProcess(avatar, coords, true));
 				}
 			}
 
