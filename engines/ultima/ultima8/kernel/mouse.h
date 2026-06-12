@@ -97,7 +97,10 @@ public:
 		DRAG_NOT = 0,
 		DRAG_OK = 1,
 		DRAG_INVALID = 2,
-		DRAG_TEMPFAIL = 3
+		DRAG_TEMPFAIL = 3,
+		// Drag attempt on the game map abandoned (click-to-move owns the
+		// held button there); no retry until the button is released.
+		DRAG_CANCELLED = 4
 	};
 private:
 	static Mouse *_instance;
