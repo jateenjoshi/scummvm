@@ -534,7 +534,8 @@ void Pathfinder::createPath(PathNode *node, Common::Array<PathfindingAction> &pa
 	}
 }
 
-bool Pathfinder::pathfind(Common::Array<PathfindingAction> &path, bool allowPartial) {
+bool Pathfinder::pathfind(Common::Array<PathfindingAction> &path, bool allowPartial,
+		uint32 maxMillis) {
 	if (_targetItem) {
 		debugC(kDebugPath, "Actor %u pathfinding to item %u", _actor->getObjId(), _targetItem->getObjId());
 		debugC(kDebugPath, "Target Item: %s", _targetItem->dumpInfo().c_str());
@@ -567,7 +568,6 @@ bool Pathfinder::pathfind(Common::Array<PathfindingAction> &path, bool allowPart
 	_nodes.push(startnode);
 
 	unsigned int expandedNodes = 0;
-	const unsigned int NODELIMIT_MIN = 30;  //! constant
 	const unsigned int NODELIMIT_MAX = 200; //! constant
 	bool found = false;
 	uint32 starttime = g_system->getMillis();
@@ -607,9 +607,9 @@ bool Pathfinder::pathfind(Common::Array<PathfindingAction> &path, bool allowPart
 		expandNode(node);
 		expandedNodes++;
 
-		if (expandedNodes >= NODELIMIT_MIN && ((expandedNodes) % 5) == 0) {
+		if (((expandedNodes) % 5) == 0) {
 			uint32 elapsed_ms = g_system->getMillis() - starttime;
-			if (elapsed_ms > 350) break;
+			if (elapsed_ms > maxMillis) break;
 		}
 	}
 
