@@ -67,6 +67,7 @@
 #include "ultima/ultima8/world/actors/loiter_process.h"
 #include "ultima/ultima8/world/actors/pace_process.h"
 #include "ultima/ultima8/world/actors/pathfinder_process.h"
+#include "ultima/ultima8/world/actors/click_attack_process.h"
 #include "ultima/ultima8/world/actors/quick_avatar_mover_process.h"
 #include "ultima/ultima8/world/actors/resurrection_process.h"
 #include "ultima/ultima8/world/actors/rolling_thunder_process.h"
@@ -213,6 +214,8 @@ Common::Error Ultima8Engine::initialize() {
 							  ProcessLoader<QuickAvatarMoverProcess>::load);
 	_kernel->addProcessLoader("PathfinderProcess",
 							  ProcessLoader<PathfinderProcess>::load);
+	_kernel->addProcessLoader("ClickAttackProcess",
+							  ProcessLoader<ClickAttackProcess>::load);
 	_kernel->addProcessLoader("CruPathfinderProcess",
 							  ProcessLoader<CruPathfinderProcess>::load);
 	_kernel->addProcessLoader("SpriteProcess",
