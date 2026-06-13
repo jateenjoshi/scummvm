@@ -932,7 +932,17 @@ void Ultima8Engine::handleActionDown(KeybindingAction action) {
 	case ACTION_COMBAT:
 		if (!isAvatarInStasis()) {
 			MainActor *av = getMainActor();
-			av->toggleInCombat();
+			if (GAME_IS_U8) {
+				// Held combat (U8): drawing the weapon while the key is down
+				// puts the avatar in combat so left-click attacks (handled in
+				// GameMapGump); releasing (handleActionUp) sheathes again.
+				if (av && !av->isInCombat())
+					av->setInCombat(0);
+				GameMapGump::Set_clickToAttack(true);
+			} else {
+				// Crusader keeps the original toggle.
+				av->toggleInCombat();
+			}
 		}
 		break;
 	case ACTION_BACKPACK:
@@ -1149,6 +1159,18 @@ void Ultima8Engine::handleActionUp(KeybindingAction action) {
 		break;
 	case ACTION_CLICK_TO_MOVE:
 		GameMapGump::Set_clickToMove(false);
+		break;
+	case ACTION_COMBAT:
+		// Releasing the held combat key (U8) ends click-to-attack and
+		// sheathes (a running swing loop sees !isInCombat and stops).
+		if (GAME_IS_U8) {
+			GameMapGump::Set_clickToAttack(false);
+			if (!isAvatarInStasis()) {
+				MainActor *av = getMainActor();
+				if (av && av->isInCombat())
+					av->clearInCombat();
+			}
+		}
 		break;
 	default:
 		break;
