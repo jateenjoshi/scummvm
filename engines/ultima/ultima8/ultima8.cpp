@@ -671,6 +671,13 @@ Common::Error Ultima8Engine::runGame() {
 		// Update the mouse
 		_mouse->update();
 
+		// Freeze the world into the immutable render snapshot the painter
+		// consumes. Only when the sim actually advanced this iteration
+		// (!_inBetweenFrame); in-between frames reuse the last snapshot and
+		// just re-interpolate, matching the old per-paint lerp cadence.
+		if (!_inBetweenFrame && _gameMapGump)
+			_gameMapGump->buildRenderSnapshot();
+
 		// Paint Screen
 		paint();
 

@@ -25,6 +25,7 @@
 #include "ultima/ultima8/gumps/gump.h"
 #include "ultima/ultima8/misc/classtype.h"
 #include "ultima/ultima8/misc/point3.h"
+#include "ultima/ultima8/world/render_snapshot.h"
 
 namespace Ultima {
 namespace Ultima8 {
@@ -47,6 +48,11 @@ public:
 	~GameMapGump() override;
 
 	void        PaintThis(RenderSurface *surf, int32 lerp_factor, bool scaled) override;
+
+	//! Capture the live world into the immutable render snapshot consumed by
+	//! PaintThis. Called from the sim phase (end of a kernel frame) so the
+	//! renderer never reads live Item state.
+	void        buildRenderSnapshot();
 
 	Point3 GetCameraLocation(int lerp_factor = 256);
 
@@ -106,6 +112,10 @@ protected:
 	uint32 _draggingFrame;
 	uint32 _draggingFlags;
 	Point3 _draggingPos;
+
+	// Immutable per-frame render snapshot (built in the sim phase, consumed
+	// read-only by PaintThis). Transient — not saved.
+	RenderSnapshot _snapshot;
 
 	static bool _highlightItems;
 	static bool _showFootpads;

@@ -466,6 +466,16 @@ public:
 		return Point3(_ix, _iy, _iz);
 	}
 
+	//! Get the world-space lerp endpoints resolved by setupLerp() for this
+	//! frame. Used to build immutable render snapshots so the renderer can
+	//! interpolate without touching the live item.
+	inline Point3 getLerpPrevPos() const {
+		return Point3(_lPrev._x, _lPrev._y, _lPrev._z);
+	}
+	inline Point3 getLerpNextPos() const {
+		return Point3(_lNext._x, _lNext._y, _lNext._z);
+	}
+
 	//! Do lerping for an in between frame (0-256)
 	//! The result can be retrieved with getLerped(x,y,z)
 	//! \param factor The lerp factor: 0 is start of move, 256 is end of move

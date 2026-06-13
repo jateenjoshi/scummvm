@@ -75,24 +75,25 @@ Point3 GameMapGump::GetCameraLocation(int lerp_factor) {
 	return CameraProcess::GetCameraLocation();
 }
 
-void GameMapGump::PaintThis(RenderSurface *surf, int32 lerp_factor, bool scaled) {
+void GameMapGump::buildRenderSnapshot() {
+	_snapshot.clear();
+
 	World *world = World::get_instance();
-	if (!world) return; // Is it possible the world doesn't exist?
-
+	if (!world) return;
 	CurrentMap *map = world->getCurrentMap();
-	if (!map) return;   // Is it possible the map doesn't exist?
+	if (!map) return;
 
+	// Camera endpoints (world space). The renderer lerps between these per
+	// paint; for normal follow this is exact, only scripted scrolls approximate.
+	_snapshot._camPrev = GetCameraLocation(0);
+	_snapshot._camNext = GetCameraLocation(256);
 
-	// Get the camera location
-	Point3 loc = GetCameraLocation(lerp_factor);
-
+	// Roof cull height, evaluated at the settled position (factor 256).
 	CameraProcess *camera = CameraProcess::GetCameraProcess();
-
-	int zlimit = 1 << 16; // should be high enough
-
+	int32 zlimit = 1 << 16;
 	const Item *roof = nullptr;
 	if (camera) {
-		uint16 roofid = camera->findRoof(lerp_factor);
+		uint16 roofid = camera->findRoof(256);
 		roof = getItem(roofid);
 	} else {
 		const Actor *av = getMainActor();
@@ -100,68 +101,116 @@ void GameMapGump::PaintThis(RenderSurface *surf, int32 lerp_factor, bool scaled)
 		PositionInfo info = map->getPositionInfo(b, b, 0, 1);
 		roof = info.roof;
 	}
-
-	if (roof) {
+	if (roof)
 		zlimit = roof->getZ();
-	}
-
-	Common::Rect32 clipWindow = surf->getClippingRect();
-	_displayList->BeginDisplayList(clipWindow, loc);
 
 	uint32 gametick = Kernel::get_instance()->getFrameNum();
-
 	bool showEditorItems = Ultima8Engine::get_instance()->isShowEditorItems();
 
-	// Get all the required items
+	// Gather every drawable item in the fast area into the snapshot. This is
+	// the same loop PaintThis used to run inline, except it records the lerp
+	// endpoints instead of projecting and adding to the display list.
 	for (int cy = 0; cy < MAP_NUM_CHUNKS; cy++) {
 		for (int cx = 0; cx < MAP_NUM_CHUNKS; cx++) {
-			// Not fast, ignore
 			if (!map->isChunkFast(cx, cy)) continue;
 
 			const Common::List<Item *> *items = map->getItemList(cx, cy);
-
 			if (!items) continue;
 
 			for (auto item : *items) {
 				if (!item) continue;
 
 				item->setupLerp(gametick);
-				item->doLerp(lerp_factor);
 
 				if (item->getZ() >= zlimit && !item->getShapeInfo()->is_draw())
 					continue;
 				if (!showEditorItems && item->getShapeInfo()->is_editor())
 					continue;
+
+				uint32 flags = item->getFlags();
+				uint32 extFlags = item->getExtFlags();
+				uint16 objId = item->getObjId();
+
 				if (item->hasFlags(Item::FLG_INVISIBLE)) {
 					// special case: invisible avatar _is_ drawn
 					// HACK: unless EXT_TRANSPARENT is also set.
 					// (Used for hiding the avatar when drawing a full area map)
-
-					if (item->getObjId() == kMainActorId) {
-						if (item->hasExtFlags(Item::EXT_TRANSPARENT))
-							continue;
-
-						_displayList->AddItem(item->getLerped(), item->getShape(), item->getFrame(),
-							item->getFlags() & ~Item::FLG_INVISIBLE, item->getExtFlags() | Item::EXT_TRANSPARENT, 1);
-					}
-
-					continue;
+					if (objId != kMainActorId ||
+					        item->hasExtFlags(Item::EXT_TRANSPARENT))
+						continue;
+					flags &= ~Item::FLG_INVISIBLE;
+					extFlags |= Item::EXT_TRANSPARENT;
 				}
-				_displayList->AddItem(item);
+
+				RenderItemSnapshot ri;
+				ri._objId = objId;
+				ri._shape = item->getShape();
+				ri._frame = item->getFrame();
+				ri._flags = flags;
+				ri._extFlags = extFlags;
+				ri._lPrev = item->getLerpPrevPos();
+				ri._lNext = item->getLerpNextPos();
+				_snapshot._items.push_back(ri);
 			}
 		}
 	}
 
-	// Dragging:
-
+	// Dragging overlay.
+	_snapshot._dragging = _displayDragging;
 	if (_displayDragging) {
-		_displayList->AddItem(_draggingPos, _draggingShape, _draggingFrame,
-		                      _draggingFlags, Item::EXT_TRANSPARENT);
+		_snapshot._dragPos = _draggingPos;
+		_snapshot._dragShape = _draggingShape;
+		_snapshot._dragFrame = _draggingFrame;
+		_snapshot._dragFlags = _draggingFlags;
+	}
+
+	_snapshot._frameNum = gametick;
+	_snapshot._valid = true;
+}
+
+// Linear interpolation matching Item::doLerp, so positions are bit-identical
+// to the old live-item path.
+static inline int32 lerp32(int32 a, int32 b, int32 factor) {
+	if (factor == 256) return b;
+	if (factor == 0) return a;
+	return (a * (256 - factor) + b * factor) >> 8;
+}
+
+void GameMapGump::PaintThis(RenderSurface *surf, int32 lerp_factor, bool scaled) {
+	// The renderer consumes the immutable snapshot only — never live items.
+	// The main loop rebuilds it once per sim frame; build on demand here for
+	// the first frame and for off-main-loop callers (e.g. the debugger's
+	// full-area-map dump) that have their own GameMapGump with no snapshot.
+	if (!_snapshot._valid)
+		buildRenderSnapshot();
+
+	// Camera location, interpolated from the snapshot endpoints.
+	Point3 loc(lerp32(_snapshot._camPrev.x, _snapshot._camNext.x, lerp_factor),
+	           lerp32(_snapshot._camPrev.y, _snapshot._camNext.y, lerp_factor),
+	           lerp32(_snapshot._camPrev.z, _snapshot._camNext.z, lerp_factor));
+
+	Common::Rect32 clipWindow = surf->getClippingRect();
+	_displayList->BeginDisplayList(clipWindow, loc);
+
+	for (const RenderItemSnapshot &ri : _snapshot._items) {
+		Point3 p(lerp32(ri._lPrev.x, ri._lNext.x, lerp_factor),
+		         lerp32(ri._lPrev.y, ri._lNext.y, lerp_factor),
+		         lerp32(ri._lPrev.z, ri._lNext.z, lerp_factor));
+		_displayList->AddItem(p, ri._shape, ri._frame, ri._flags, ri._extFlags, ri._objId);
+	}
+
+	// Dragging overlay.
+	if (_snapshot._dragging) {
+		_displayList->AddItem(_snapshot._dragPos, _snapshot._dragShape,
+		                      _snapshot._dragFrame, _snapshot._dragFlags,
+		                      Item::EXT_TRANSPARENT);
 	}
 
 	int gridlines = _gridlines;
 	if (gridlines < 0) {
-		gridlines = map->getChunkSize();
+		World *world = World::get_instance();
+		CurrentMap *map = world ? world->getCurrentMap() : nullptr;
+		gridlines = map ? map->getChunkSize() : 0;
 	}
 
 	_displayList->PaintDisplayList(surf, _highlightItems, _showFootpads, gridlines);
