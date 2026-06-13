@@ -35,6 +35,9 @@
 #include "ultima/ultima8/world/get_object.h"
 #include "ultima/ultima8/world/actors/avatar_mover_process.h"
 #include "ultima/ultima8/world/actors/pathfinder_process.h"
+#include "ultima/ultima8/world/actors/click_attack_process.h"
+#include "ultima/ultima8/world/loop_script.h"
+#include "ultima/ultima8/usecode/uc_list.h"
 #include "ultima/ultima8/world/missile_tracker.h"
 #include "ultima/ultima8/world/split_item_process.h"
 
@@ -321,6 +324,11 @@ void GameMapGump::run() {
 	_leftClickTarget = coords;
 }
 
+// Pick the closest live hostile actor within `radius` of (x, y), other
+// than the avatar themselves. Used by combat-mode left-click to decide
+// who to attack at the end of a pathfind. Defined below onMouseUp.
+static ObjId findClosestHostileNear(int32 x, int32 y, int radius, const Actor *avatar);
+
 Gump *GameMapGump::onMouseDown(int button, int32 mx, int32 my) {
 	int32 sx = mx, sy = my;
 	ParentToGump(sx, sy);
@@ -339,6 +347,49 @@ Gump *GameMapGump::onMouseDown(int button, int32 mx, int32 my) {
 			Point3 coords;
 			uint16 objID = TraceCoordinates(cmx, cmy, coords);
 			Kernel *kernel = Kernel::get_instance();
+
+			// In combat, a left-click on (or near) a hostile walks the
+			// avatar into attack range and swings once on arrival. The
+			// click-attack is chained after the pathfind via waitFor.
+			if (avatar->isInCombat()) {
+				ObjId targetId = 0;
+				Actor *clicked = getActor(objID);
+				if (clicked && clicked != avatar && !clicked->isDead()) {
+					// Directly clicked an actor — attack it regardless of
+					// alignment. Guards and other neutrals are fair game
+					// once you explicitly target them (they turn hostile
+					// when struck), matching Diablo's click-to-attack.
+					targetId = clicked->getObjId();
+				} else {
+					// Clicked ground/scenery: auto-target the closest
+					// already-hostile actor within ~3 tiles, so a near-miss
+					// click still swings at a real threat without picking a
+					// neutral bystander.
+					targetId = findClosestHostileNear(coords.x, coords.y, 96, avatar);
+				}
+
+				if (targetId) {
+					kernel->killProcesses(avatar->getObjId(),
+					                      PathfinderProcess::PATHFINDER_PROC_TYPE, true);
+					kernel->killProcesses(avatar->getObjId(),
+					                      ClickAttackProcess::CLICK_ATTACK_PROC_TYPE, true);
+
+					// Hit-mode pathfind: stop at attack range, not adjacent.
+					PathfinderProcess *pf = new PathfinderProcess(avatar, targetId, true);
+					ProcId pfPid = kernel->addProcess(pf);
+
+					ClickAttackProcess *cap = new ClickAttackProcess(avatar, targetId);
+					kernel->addProcess(cap);
+					cap->waitFor(pfPid);
+
+					// No hold-to-steer during a click-attack approach —
+					// leave _leftClickMove off so run() doesn't re-route
+					// the avatar away from the target.
+					AvatarMoverProcess *ampAtk = Ultima8Engine::get_instance()->getAvatarMoverProcess();
+					ampAtk->onMouseDown(button, sx, sy);
+					return this;
+				}
+			}
 
 			Actor *clickedActor = getActor(objID);
 			if (clickedActor == avatar)
@@ -392,6 +443,32 @@ void GameMapGump::onMouseUp(int button, int32 mx, int32 my) {
 	if (button == Mouse::BUTTON_RIGHT || button == Mouse::BUTTON_LEFT) {
 		amp->onMouseUp(button);
 	}
+}
+
+static ObjId findClosestHostileNear(int32 x, int32 y, int radius, const Actor *avatar) {
+	UCList itemlist(2);
+	LOOPSCRIPT(script, LS_TOKEN_TRUE);
+	CurrentMap *cm = World::get_instance()->getCurrentMap();
+	cm->areaSearch(&itemlist, script, sizeof(script), nullptr, radius, false, x, y);
+
+	ObjId closest = 0;
+	int64 closestD2 = -1;
+	for (uint i = 0; i < itemlist.getSize(); i++) {
+		Actor *a = getActor(itemlist.getuint16(i));
+		if (!a || a == avatar || a->isDead())
+			continue;
+		if ((a->getEnemyAlignment() & avatar->getAlignment()) == 0)
+			continue;
+		Point3 pt = a->getLocation();
+		int64 dx = pt.x - x;
+		int64 dy = pt.y - y;
+		int64 d2 = dx * dx + dy * dy;
+		if (closestD2 < 0 || d2 < closestD2) {
+			closestD2 = d2;
+			closest = a->getObjId();
+		}
+	}
+	return closest;
 }
 
 void GameMapGump::onMouseClick(int button, int32 mx, int32 my) {

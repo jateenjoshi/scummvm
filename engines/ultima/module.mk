@@ -599,6 +599,7 @@ MODULE_OBJS += \
 	ultima8/world/actors/avatar_mover_process.o \
 	ultima8/world/actors/battery_charger_process.o \
 	ultima8/world/actors/clear_feign_death_process.o \
+	ultima8/world/actors/click_attack_process.o \
 	ultima8/world/actors/cru_avatar_mover_process.o \
 	ultima8/world/actors/cru_healer_process.o \
 	ultima8/world/actors/cru_pathfinder_process.o \
