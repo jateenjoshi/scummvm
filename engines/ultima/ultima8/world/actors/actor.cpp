@@ -1226,6 +1226,12 @@ void Actor::receiveHitU8(uint16 other, Direction dir, int damage, uint16 damage_
 		setHP(static_cast<uint16>(_hitPoints - damage));
 	}
 
+	// Avatar's in-progress attack swing must not be cancelled by incoming
+	// damage. The rest of the receive-hit flow also avoids stomping the
+	// attack animation when this flag is true.
+	const bool avatarMidAttack =
+		(_objId == kMainActorId && getLastAnim() == Animation::attack);
+
 	ProcId fallingprocid = 0;
 	if (_objId == kMainActorId && damage > 0) {
 		if ((damage_type & WeaponInfo::DMG_FALLING) && damage >= 6) {
@@ -1235,8 +1241,10 @@ void Actor::receiveHitU8(uint16 other, Direction dir, int damage, uint16 damage_
 			return;
 		}
 
-		// got hit, so abort current animation
-		fallingprocid = killAllButFallAnims(false);
+		if (!avatarMidAttack) {
+			// got hit, so abort current animation
+			fallingprocid = killAllButFallAnims(false);
+		}
 	}
 
 	// if avatar was blocking; do a quick stopBlock/startBlock and play SFX
@@ -1278,21 +1286,17 @@ void Actor::receiveHitU8(uint16 other, Direction dir, int damage, uint16 damage_
 		}
 	}
 
-	if (damage && !fallingprocid &&
+	// Knockback disabled: no stumbleBackwards on hit. The combatStand /
+	// stand re-pose is still needed so a non-combat actor doesn't re-draw
+	// its weapon, and so a mid-walk actor stops cleanly. Skip the re-pose
+	// for the avatar mid-swing so the attack animation completes.
+	if (damage && !fallingprocid && !avatarMidAttack &&
 		getLastAnim() != Animation::die &&
 		getLastAnim() != Animation::fallBackwards) {
-		ProcId anim1pid = doAnim(Animation::stumbleBackwards, dir);
-		ProcId anim2pid;
 		if (isInCombat())
-			// not doing this would cause you to re-draw your weapon when hit
-			anim2pid = doAnim(Animation::combatStand, dir);
+			doAnim(Animation::combatStand, dir);
 		else
-			anim2pid = doAnim(Animation::stand, dir);
-		Process *anim1proc = Kernel::get_instance()->getProcess(anim1pid);
-		Process *anim2proc = Kernel::get_instance()->getProcess(anim2pid);
-		assert(anim1proc);
-		assert(anim2proc);
-		anim2proc->waitFor(anim1proc);
+			doAnim(Animation::stand, dir);
 	}
 }
 
