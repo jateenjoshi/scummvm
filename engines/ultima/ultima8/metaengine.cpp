@@ -70,6 +70,7 @@ static const KeybindingRecord U8_KEYS[] = {
 	{ ACTION_CLOSE_GUMPS, "CLOSE_GUMPS", _s("Close all displays"), "BACKSPACE", nullptr },
 	{ ACTION_JUMP, "JUMP", _s("Jump (fake both-button-click)"), "SPACE", nullptr },
 	{ ACTION_MOVE_STEP, "MOVE_STEP", _s("Careful step"), "LCTRL", "JOY_LEFT_TRIGGER" },
+	{ ACTION_CLICK_TO_MOVE, "CLICK_TO_MOVE", _s("Click-to-move (hold)"), "v", nullptr },
 
 	{ ACTION_NONE, nullptr, nullptr, nullptr, nullptr }
 };

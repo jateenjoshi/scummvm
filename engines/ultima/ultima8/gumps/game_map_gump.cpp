@@ -44,6 +44,7 @@ namespace Ultima8 {
 DEFINE_RUNTIME_CLASSTYPE_CODE(GameMapGump)
 
 bool GameMapGump::_highlightItems = false;
+bool GameMapGump::_clickToMove = false;
 bool GameMapGump::_showFootpads = false;
 int GameMapGump::_gridlines = 0;
 
@@ -273,7 +274,7 @@ void GameMapGump::run() {
 	// cursor. The point under a stationary cursor drifts as the camera
 	// follows the avatar, so this naturally keeps walking in the held
 	// direction, Diablo-style.
-	if (!_leftClickMove)
+	if (!_clickToMove || !_leftClickMove)
 		return;
 
 	// A held movement click that drifts lands in DRAG_CANCELLED (see
@@ -327,8 +328,10 @@ Gump *GameMapGump::onMouseDown(int button, int32 mx, int32 my) {
 
 	// Diablo-style point-and-click: on left-press, pathfind to the clicked
 	// actor (if any) or to the clicked spot. Done on mouse-down (not -click)
-	// so the avatar starts moving immediately.
-	if (button == Mouse::BUTTON_LEFT) {
+	// so the avatar starts moving immediately. Only while the player holds
+	// the click-to-move key (default 'v'); otherwise left-click stays
+	// vanilla U8 (item drag, look) and falls through below.
+	if (button == Mouse::BUTTON_LEFT && is_clickToMove()) {
 		MainActor *avatar = getMainActor();
 		if (avatar && !Ultima8Engine::get_instance()->isAvatarInStasis()) {
 			int32 cmx = mx, cmy = my;
@@ -394,9 +397,28 @@ void GameMapGump::onMouseUp(int button, int32 mx, int32 my) {
 void GameMapGump::onMouseClick(int button, int32 mx, int32 my) {
 	switch (button) {
 	case Mouse::BUTTON_LEFT: {
-		// Left-click pathfind/movement is fired on mouse-down (see
-		// onMouseDown above) so the avatar starts moving immediately.
-		// Use double-click (onMouseDouble) for use/interact.
+		// In click-to-move mode the left-click pathfind is fired on
+		// mouse-down (see onMouseDown); swallow the click here so it
+		// doesn't also "look". Otherwise fall back to vanilla U8 look.
+		if (is_clickToMove())
+			break;
+
+		MainActor *avatar = getMainActor();
+		if (avatar->isInCombat()) break;
+
+		if (Mouse::get_instance()->isMouseDownEvent(Mouse::BUTTON_RIGHT)) break;
+
+		uint16 objID = TraceObjId(mx, my);
+		Item *item = getItem(objID);
+		if (item) {
+			debugC(kDebugObject, "%s", item->dumpInfo().c_str());
+
+			if (Ultima8Engine::get_instance()->isAvatarInStasis()) {
+				debugC(kDebugObject, "Can't look: avatarInStasis");
+			} else {
+				item->callUsecodeEvent_look();
+			}
+		}
 		break;
 	}
 	case Mouse::BUTTON_MIDDLE: {
