@@ -1167,6 +1167,9 @@ void Actor::receiveHitU8(uint16 other, Direction dir, int damage, uint16 damage_
 
 	if (damage == 0 && attacker) {
 		damage = attacker->getDamageAmount();
+		// CHEAT (temp): the avatar deals 5x normal damage.
+		if (attacker->getObjId() == kMainActorId)
+			damage *= 5;
 	}
 
 	if (damage_type == 0 && hitter) {
@@ -1205,7 +1208,9 @@ void Actor::receiveHitU8(uint16 other, Direction dir, int damage, uint16 damage_
 		Kernel::get_instance()->addProcess(sp);
 	}
 
-	if (damage > 0 && !hasActorFlags(ACT_IMMORTAL | ACT_INVINCIBLE)) {
+	// CHEAT (temp): the avatar has infinite health — never lose HP or die.
+	if (damage > 0 && _objId != kMainActorId &&
+	        !hasActorFlags(ACT_IMMORTAL | ACT_INVINCIBLE)) {
 		if (damage >= _hitPoints) {
 			// we're dead
 
