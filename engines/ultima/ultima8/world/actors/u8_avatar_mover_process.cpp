@@ -30,6 +30,7 @@
 #include "ultima/ultima8/world/actors/avatar_gravity_process.h"
 #include "ultima/ultima8/audio/music_process.h"
 #include "ultima/ultima8/world/get_object.h"
+#include "ultima/ultima8/world/actors/click_attack_process.h"
 #include "ultima/ultima8/misc/direction_util.h"
 
 namespace Ultima {
@@ -134,7 +135,14 @@ void U8AvatarMoverProcess::handleCombatMode() {
 		clearMovementFlag(MOVE_MOUSE_DIRECTION);
 	}
 
-	if (_mouseButton[0].isState(MBS_DOWN) &&
+	// If a click-attack loop is running, it owns the left-mouse-held state
+	// (driving repeated swings at the clicked target). Skip the block-on-hold
+	// and click-to-turn handlers so they don't fight over the avatar.
+	bool clickAttackActive = (Kernel::get_instance()->findProcess(
+		avatar->getObjId(), ClickAttackProcess::CLICK_ATTACK_PROC_TYPE) != nullptr);
+
+	if (!clickAttackActive &&
+	        _mouseButton[0].isState(MBS_DOWN) &&
 	        _mouseButton[0].isState(MBS_HANDLED) && _mouseButton[0]._lastDown > 0) {
 		// left click-and-hold = block
 		if (lastanim == Animation::startBlock)
@@ -244,8 +252,9 @@ void U8AvatarMoverProcess::handleCombatMode() {
 		return;
 	}
 
-	// if clicked, turn in mouse direction
-	if (m0unhandled || m1unhandled)
+	// if clicked, turn in mouse direction (suppressed while a click-attack
+	// loop is steering the avatar's facing each swing)
+	if ((m0unhandled && !clickAttackActive) || m1unhandled)
 		if (checkTurn(mousedir, false))
 			return;
 

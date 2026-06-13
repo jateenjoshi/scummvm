@@ -23,17 +23,19 @@
 #include "ultima/ultima8/world/actors/actor.h"
 #include "ultima/ultima8/world/actors/animation.h"
 #include "ultima/ultima8/world/get_object.h"
+#include "ultima/ultima8/kernel/mouse.h"
 
 namespace Ultima {
 namespace Ultima8 {
 
 DEFINE_RUNTIME_CLASSTYPE_CODE(ClickAttackProcess)
 
-ClickAttackProcess::ClickAttackProcess() : Process(), _target(0) {
+ClickAttackProcess::ClickAttackProcess() : Process(), _target(0), _firstSwing(true) {
 	_type = CLICK_ATTACK_PROC_TYPE;
 }
 
-ClickAttackProcess::ClickAttackProcess(Actor *avatar, ObjId target) : _target(target) {
+ClickAttackProcess::ClickAttackProcess(Actor *avatar, ObjId target)
+	: _target(target), _firstSwing(true) {
 	assert(avatar);
 	_itemNum = avatar->getObjId();
 	_type = CLICK_ATTACK_PROC_TYPE;
@@ -41,7 +43,8 @@ ClickAttackProcess::ClickAttackProcess(Actor *avatar, ObjId target) : _target(ta
 
 void ClickAttackProcess::run() {
 	Actor *avatar = getActor(_itemNum);
-	if (!avatar || avatar->isDead()) {
+	if (!avatar || avatar->isDead() || !avatar->isInCombat()) {
+		// Avatar gone, dead, or combat ('c') released — stop swinging.
 		terminate();
 		return;
 	}
@@ -54,14 +57,31 @@ void ClickAttackProcess::run() {
 		return;
 	}
 
+	// The initial swing is always granted — that's the click the user just
+	// made. Subsequent swings only continue while the left button is held.
+	if (!_firstSwing) {
+		Mouse *mouse = Mouse::get_instance();
+		if (!mouse->isMouseDownEvent(Mouse::BUTTON_LEFT)) {
+			terminate();
+			return;
+		}
+	}
+	_firstSwing = false;
+
 	Direction dir = avatar->getDirToItemCentre(*target);
-	avatar->doAnim(Animation::attack, dir);
-	terminate();
+	ProcId swing = avatar->doAnim(Animation::attack, dir);
+	if (!swing) {
+		// Couldn't start a swing this tick — bail out rather than spin.
+		terminate();
+		return;
+	}
+	waitFor(swing);
 }
 
 void ClickAttackProcess::saveData(Common::WriteStream *ws) {
 	Process::saveData(ws);
 	ws->writeUint16LE(_target);
+	ws->writeByte(_firstSwing ? 1 : 0);
 }
 
 bool ClickAttackProcess::loadData(Common::ReadStream *rs, uint32 version) {
@@ -69,6 +89,7 @@ bool ClickAttackProcess::loadData(Common::ReadStream *rs, uint32 version) {
 		return false;
 
 	_target = rs->readUint16LE();
+	_firstSwing = (rs->readByte() != 0);
 	return true;
 }
 
