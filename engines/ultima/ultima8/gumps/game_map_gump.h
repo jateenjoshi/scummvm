@@ -96,6 +96,15 @@ public:
 	static bool is_clickToMove() {
 		return _clickToMove;
 	}
+	// Diablo-style left-click attack. Active only while the player holds
+	// the combat key (default 'c'), which also keeps the avatar in combat.
+	// Transient — not saved.
+	static void Set_clickToAttack(bool enabled) {
+		_clickToAttack = enabled;
+	}
+	static bool is_clickToAttack() {
+		return _clickToAttack;
+	}
 	static bool getShowFootpads() {
 		return _showFootpads;
 	}
@@ -126,6 +135,7 @@ protected:
 
 	static bool _highlightItems;
 	static bool _clickToMove;
+	static bool _clickToAttack;
 	static bool _showFootpads;
 	static int _gridlines;
 };

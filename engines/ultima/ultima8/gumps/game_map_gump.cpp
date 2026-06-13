@@ -48,6 +48,7 @@ DEFINE_RUNTIME_CLASSTYPE_CODE(GameMapGump)
 
 bool GameMapGump::_highlightItems = false;
 bool GameMapGump::_clickToMove = false;
+bool GameMapGump::_clickToAttack = false;
 bool GameMapGump::_showFootpads = false;
 int GameMapGump::_gridlines = 0;
 
@@ -334,12 +335,14 @@ Gump *GameMapGump::onMouseDown(int button, int32 mx, int32 my) {
 	ParentToGump(sx, sy);
 	GumpToScreenSpace(sx, sy);
 
-	// Diablo-style point-and-click: on left-press, pathfind to the clicked
-	// actor (if any) or to the clicked spot. Done on mouse-down (not -click)
-	// so the avatar starts moving immediately. Only while the player holds
-	// the click-to-move key (default 'v'); otherwise left-click stays
-	// vanilla U8 (item drag, look) and falls through below.
-	if (button == Mouse::BUTTON_LEFT && is_clickToMove()) {
+	// Diablo-style point-and-click. Two independent hold modifiers gate it:
+	//   'v' (click-to-move): left-click pathfinds to the clicked actor or
+	//       spot, with hold-to-steer.
+	//   'c' (click-to-attack): the avatar is in combat while the key is
+	//       held; a left-click walks into range of the clicked (or nearby)
+	//       target and swings, repeating while the button stays held.
+	// With neither held, left-click stays vanilla U8 (item drag, look).
+	if (button == Mouse::BUTTON_LEFT && (is_clickToAttack() || is_clickToMove())) {
 		MainActor *avatar = getMainActor();
 		if (avatar && !Ultima8Engine::get_instance()->isAvatarInStasis()) {
 			int32 cmx = mx, cmy = my;
@@ -348,10 +351,9 @@ Gump *GameMapGump::onMouseDown(int button, int32 mx, int32 my) {
 			uint16 objID = TraceCoordinates(cmx, cmy, coords);
 			Kernel *kernel = Kernel::get_instance();
 
-			// In combat, a left-click on (or near) a hostile walks the
-			// avatar into attack range and swings once on arrival. The
-			// click-attack is chained after the pathfind via waitFor.
-			if (avatar->isInCombat()) {
+			// Click-to-attack ('c' held): resolve a target and, if found,
+			// walk into attack range and start a repeating swing loop.
+			if (is_clickToAttack()) {
 				ObjId targetId = 0;
 				Actor *clicked = getActor(objID);
 				if (clicked && clicked != avatar && !clicked->isDead()) {
@@ -378,17 +380,19 @@ Gump *GameMapGump::onMouseDown(int button, int32 mx, int32 my) {
 					PathfinderProcess *pf = new PathfinderProcess(avatar, targetId, true);
 					ProcId pfPid = kernel->addProcess(pf);
 
+					// Swing loop: first swing on arrival, repeating while the
+					// left button stays held (and 'c' keeps us in combat).
 					ClickAttackProcess *cap = new ClickAttackProcess(avatar, targetId);
 					kernel->addProcess(cap);
 					cap->waitFor(pfPid);
 
-					// No hold-to-steer during a click-attack approach —
-					// leave _leftClickMove off so run() doesn't re-route
-					// the avatar away from the target.
+					// Don't enable hold-to-steer during an attack approach.
 					AvatarMoverProcess *ampAtk = Ultima8Engine::get_instance()->getAvatarMoverProcess();
 					ampAtk->onMouseDown(button, sx, sy);
 					return this;
 				}
+				// No target while attacking — fall through to move-to-point
+				// so 'c' can also reposition the avatar during combat.
 			}
 
 			Actor *clickedActor = getActor(objID);
