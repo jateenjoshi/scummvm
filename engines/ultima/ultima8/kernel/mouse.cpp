@@ -231,6 +231,11 @@ int Mouse::getMouseFrame() {
 		if (GAME_IS_CRUSADER)
 			return -1;
 
+		// While the player holds the click-to-move key, show the skeletal
+		// hand so it's clear left-click will point-and-click move.
+		if (GameMapGump::is_clickToMove())
+			return 36; // skeletal hand
+
 		bool combat = false;
 		bool combatRun = false;
 		const MainActor *av = getMainActor();

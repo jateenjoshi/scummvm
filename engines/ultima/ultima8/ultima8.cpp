@@ -1201,6 +1201,9 @@ void Ultima8Engine::handleActionDown(KeybindingAction action) {
 	case ACTION_TOGGLE_FPS:
 		setFpsDisplay(!_fpsDisplay);
 		break;
+	case ACTION_CLICK_TO_MOVE:
+		GameMapGump::Set_clickToMove(true);
+		break;
 	case ACTION_DEC_SORT_ORDER:
 		if (_gameMapGump)
 			_gameMapGump->IncSortOrder(-1);
@@ -1263,6 +1266,9 @@ void Ultima8Engine::handleActionUp(KeybindingAction action) {
 	switch (action) {
 	case ACTION_HIGHLIGHT_ITEMS:
 		GameMapGump::Set_highlightItems(false);
+		break;
+	case ACTION_CLICK_TO_MOVE:
+		GameMapGump::Set_clickToMove(false);
 		break;
 	default:
 		break;
