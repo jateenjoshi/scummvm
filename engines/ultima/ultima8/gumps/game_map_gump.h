@@ -93,6 +93,15 @@ public:
 	static bool is_highlightItems() {
 		return _highlightItems;
 	}
+	// Diablo-style left-click point-and-click movement. Active only while
+	// the player holds the click-to-move key (default 'v'); otherwise
+	// left-click is vanilla U8 (item drag, look). Transient — not saved.
+	static void Set_clickToMove(bool enabled) {
+		_clickToMove = enabled;
+	}
+	static bool is_clickToMove() {
+		return _clickToMove;
+	}
 	static bool getShowFootpads() {
 		return _showFootpads;
 	}
@@ -126,6 +135,7 @@ protected:
 	RenderSnapshot _snapshot;
 
 	static bool _highlightItems;
+	static bool _clickToMove;
 	static bool _showFootpads;
 	static int _gridlines;
 };
