@@ -20,6 +20,7 @@
  */
 
 #include "ultima/ultima.h"
+#include "common/system.h"
 #include "ultima/ultima8/gumps/game_map_gump.h"
 #include "ultima/ultima8/gumps/gump_notify_process.h"
 #include "ultima/ultima8/gumps/slider_gump.h"
@@ -54,14 +55,16 @@ int GameMapGump::_gridlines = 0;
 
 GameMapGump::GameMapGump() :
 	Gump(), _displayDragging(false), _displayList(0), _draggingShape(0),
-		_draggingFrame(0), _draggingFlags(0), _leftClickMove(false) {
+		_draggingFrame(0), _draggingFlags(0), _leftClickMove(false),
+		_profSortMs(0.0), _profBlitMs(0.0), _profMapMs(0.0), _profItemCount(0) {
 	_displayList = new ItemSorter(2048);
 }
 
 GameMapGump::GameMapGump(int x, int y, int width, int height) :
 		Gump(x, y, width, height, 0, FLAG_DONT_SAVE | FLAG_CORE_GUMP, LAYER_GAMEMAP),
 		_displayList(0), _displayDragging(false), _draggingShape(0), _draggingFrame(0),
-		_draggingFlags(0), _leftClickMove(false) {
+		_draggingFlags(0), _leftClickMove(false),
+		_profSortMs(0.0), _profBlitMs(0.0), _profMapMs(0.0), _profItemCount(0) {
 	// Offset the gump. We want 0,0 to be the centre
 	_dims.moveTo(-_dims.width() / 2, -_dims.height() / 2);
 
@@ -182,6 +185,8 @@ static inline int32 lerp32(int32 a, int32 b, int32 factor) {
 }
 
 void GameMapGump::PaintThis(RenderSurface *surf, int32 lerp_factor, bool scaled) {
+	uint32 tFuncStart = g_system->getMillis();
+
 	// The renderer consumes the immutable snapshot only — never live items.
 	// The main loop rebuilds it once per sim frame; build on demand here for
 	// the first frame and for off-main-loop callers (e.g. the debugger's
@@ -195,6 +200,10 @@ void GameMapGump::PaintThis(RenderSurface *surf, int32 lerp_factor, bool scaled)
 	           lerp32(_snapshot._camPrev.z, _snapshot._camNext.z, lerp_factor));
 
 	Common::Rect32 clipWindow = surf->getClippingRect();
+
+	// --- profiling: sort (display-list build) vs blit (PaintDisplayList) ---
+	uint32 tStart = g_system->getMillis();
+
 	_displayList->BeginDisplayList(clipWindow, loc);
 
 	for (const RenderItemSnapshot &ri : _snapshot._items) {
@@ -218,7 +227,15 @@ void GameMapGump::PaintThis(RenderSurface *surf, int32 lerp_factor, bool scaled)
 		gridlines = map ? map->getChunkSize() : 0;
 	}
 
+	uint32 tSorted = g_system->getMillis();
 	_displayList->PaintDisplayList(surf, _highlightItems, _showFootpads, gridlines);
+	uint32 tBlit = g_system->getMillis();
+
+	// Smoothed (1ms timer resolution, so a rough split).
+	_profSortMs = _profSortMs * 0.9 + (double)(tSorted - tStart) * 0.1;
+	_profBlitMs = _profBlitMs * 0.9 + (double)(tBlit - tSorted) * 0.1;
+	_profMapMs = _profMapMs * 0.9 + (double)(tBlit - tFuncStart) * 0.1;
+	_profItemCount = _snapshot._items.size();
 }
 
 // Trace a click, and return ObjId

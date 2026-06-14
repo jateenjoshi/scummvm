@@ -126,6 +126,13 @@ public:
 
 	void        RenderSurfaceChanged() override;
 
+	// Render profiling (diagnostic): smoothed cost of building the sorted
+	// display list vs blitting it, and the snapshot item count.
+	double getProfSortMs() const { return _profSortMs; }
+	double getProfBlitMs() const { return _profBlitMs; }
+	double getProfMapMs() const { return _profMapMs; }
+	uint32 getProfItemCount() const { return _profItemCount; }
+
 protected:
 	bool _displayDragging;
 	uint32 _draggingShape;
@@ -142,6 +149,12 @@ protected:
 	// Immutable per-frame render snapshot (built in the sim phase, consumed
 	// read-only by PaintThis). Transient — not saved.
 	RenderSnapshot _snapshot;
+
+	// Render profiling (diagnostic), smoothed per paint.
+	double _profSortMs;
+	double _profBlitMs;
+	double _profMapMs;
+	uint32 _profItemCount;
 
 	static bool _highlightItems;
 	static bool _clickToMove;

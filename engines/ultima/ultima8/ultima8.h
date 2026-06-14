@@ -106,6 +106,15 @@ private:
 	bool _inBetweenFrame;    //!< Set true if we are doing an inbetween frame
 	uint32 _priorFrameCounterTime;
 
+	// On-screen FPS / frame-time diagnostic overlay (toggle: default F8).
+	bool _fpsDisplay;            //!< Whether to draw the overlay
+	uint32 _fpsWindowStart;      //!< Start of the current 1s sampling window (ms)
+	uint32 _fpsPaintFrames;      //!< Painted frames counted this window
+	uint32 _fpsSimFrames;        //!< Sim frames (ticks advanced) counted this window
+	int _fpsPaintRate;           //!< Last computed painted FPS
+	int _fpsSimRate;             //!< Last computed sim FPS
+	double _fpsPaintMs;          //!< Smoothed cost of one map+gump paint (ms)
+
 	bool _highRes;			 //!< Set to true to enable larger screen size
 	bool _frameSkip;         //!< Set to true to enable frame skipping (default false)
 	bool _frameLimit;        //!< Set to true to enable frame limiting (default true)
@@ -200,6 +209,9 @@ public:
 
 	void paint();
 
+	//! Draw the FPS / frame-time diagnostic overlay onto the final screen.
+	void drawFpsOverlay(Graphics::Screen *screen);
+
 	static const int U8_DEFAULT_SCREEN_WIDTH = 320;
 	static const int U8_DEFAULT_SCREEN_HEIGHT = 200;
 	static const int CRUSADER_DEFAULT_SCREEN_WIDTH = 640;
@@ -245,6 +257,12 @@ public:
 	}
 	void setShowTouchingItems(bool flag) {
 		_showTouching = flag;
+	}
+	bool isFpsDisplay() const {
+		return _fpsDisplay;
+	}
+	void setFpsDisplay(bool flag) {
+		_fpsDisplay = flag;
 	}
 
 	bool isHackMoverEnabled() const {

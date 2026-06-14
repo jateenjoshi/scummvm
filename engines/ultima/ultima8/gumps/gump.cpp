@@ -20,6 +20,7 @@
  */
 
 #include "ultima/ultima8/gumps/gump.h"
+#include "common/system.h"
 #include "ultima/ultima8/gfx/render_surface.h"
 #include "ultima/ultima8/gfx/shape.h"
 #include "ultima/ultima8/gfx/shape_frame.h"
@@ -33,6 +34,12 @@
 
 namespace Ultima {
 namespace Ultima8 {
+
+// Diagnostic (temp): the heaviest single PaintThis (a gump's own drawing,
+// excluding children) seen this frame, for the FPS overlay. Reset each frame
+// in Ultima8Engine::paint().
+double g_gumpHogMs = 0.0;
+const char *g_gumpHogName = "";
 
 DEFINE_RUNTIME_CLASSTYPE_CODE(Gump)
 
@@ -229,8 +236,14 @@ void Gump::Paint(RenderSurface *surf, int32 lerp_factor, bool scaled) {
 	new_rect.clip(old_rect);
 	surf->setClippingRect(new_rect);
 
-	// Paint This
+	// Paint This (timed for the diagnostic overlay: own draw, not children)
+	uint32 hogT0 = g_system->getMillis();
 	PaintThis(surf, lerp_factor, scaled);
+	double hogDt = (double)(g_system->getMillis() - hogT0);
+	if (hogDt > g_gumpHogMs) {
+		g_gumpHogMs = hogDt;
+		g_gumpHogName = GetClassType()._className;
+	}
 
 	// Paint children
 	PaintChildren(surf, lerp_factor, scaled);
