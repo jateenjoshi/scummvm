@@ -685,8 +685,20 @@ Common::Error Ultima8Engine::runGame() {
 			return _lastError;
 		}
 
-		// Do a delay
-		g_system->delayMillis(5);
+		// Do a delay.
+		//
+		// When vsync is on, screen->update() already blocks until the next
+		// display refresh, so it paces the loop for us. Adding a fixed 5ms here
+		// pushes each frame's total work past the refresh budget (e.g. 16.6ms at
+		// 60Hz); the frame then misses a refresh and the paint rate collapses to
+		// half the display rate. Since the sim is fixed at _animationRate (30fps)
+		// and in-between frames are interpolated, a higher paint rate means more
+		// interpolated positions per sim tick, i.e. smoother on-screen motion.
+		//
+		// So only sleep when vsync isn't doing the pacing, to avoid spinning the
+		// CPU; with vsync on, let update() be the throttle.
+		if (!g_system->getFeatureState(OSystem::kFeatureVSync))
+			g_system->delayMillis(5);
 	}
 	return Common::kNoError;
 }
