@@ -19,15 +19,39 @@
  *
  */
 
+// TEMP diagnostic: sub-ms timing of the inverter's paint path.
+#define FORBIDDEN_SYMBOL_EXCEPTION_time
+#define FORBIDDEN_SYMBOL_EXCEPTION_asctime
+#define FORBIDDEN_SYMBOL_EXCEPTION_ctime
+#define FORBIDDEN_SYMBOL_EXCEPTION_gmtime
+#define FORBIDDEN_SYMBOL_EXCEPTION_localtime
+#define FORBIDDEN_SYMBOL_EXCEPTION_mktime
+#define FORBIDDEN_SYMBOL_EXCEPTION_getdate
+#define FORBIDDEN_SYMBOL_EXCEPTION_clock
+#define FORBIDDEN_SYMBOL_EXCEPTION_difftime
+
 #include "ultima/ultima8/gumps/inverter_gump.h"
 
 #include "ultima/ultima8/gfx/render_surface.h"
 #include "ultima/ultima8/ultima8.h"
 
+#include <sys/time.h> // TEMP diagnostic
+
+static inline double tdInvNowMs() {
+	struct timeval tv;
+	gettimeofday(&tv, nullptr);
+	return tv.tv_sec * 1000.0 + tv.tv_usec / 1000.0;
+}
+
 namespace Ultima {
 namespace Ultima8 {
 
 DEFINE_RUNTIME_CLASSTYPE_CODE(InverterGump)
+
+// TEMP diagnostic: total InverterGump::Paint time and the inversion state seen,
+// for the FPS overlay. Reset each frame in Ultima8Engine::paint().
+double g_invPaintMs = 0.0;
+uint32 g_invState = 0;
 
 InverterGump::InverterGump(int32 x, int32 y, int32 width, int32 height)
 	: DesktopGump(x, y, width, height) {
@@ -63,11 +87,16 @@ void InverterGump::Paint(RenderSurface *surf, int32 lerp_factor, bool scaled) {
 	// Don't paint if hidden
 	if (IsHidden()) return;
 
+	double invT0 = tdInvNowMs();
+
 	// Paint This
 	PaintThis(surf, lerp_factor, scaled);
 
 	// Paint children
 	PaintChildren(surf, lerp_factor, scaled);
+
+	g_invPaintMs += tdInvNowMs() - invT0;
+	g_invState = Ultima8Engine::get_instance()->getInversion();
 }
 
 

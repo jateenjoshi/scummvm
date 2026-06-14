@@ -711,8 +711,14 @@ Common::Error Ultima8Engine::runGame() {
 			return _lastError;
 		}
 
-		// Do a delay
-		g_system->delayMillis(5);
+		// Do a delay. With vsync on, screen->update() already paces the loop to
+		// the display refresh, and a fixed 5ms here can push the frame past the
+		// refresh budget (e.g. 16.6ms @ 60Hz), missing a vsync and halving the
+		// paint rate. Only sleep when we're clearly ahead of the next sim tick
+		// AND vsync isn't doing the pacing, so we don't spin the CPU.
+		bool vsync = g_system->getFeatureState(OSystem::kFeatureVSync);
+		if (!vsync)
+			g_system->delayMillis(5);
 	}
 	return Common::kNoError;
 }
@@ -753,9 +759,21 @@ void Ultima8Engine::paint() {
 
 	extern double g_gumpHogMs;
 	extern const char *g_gumpHogName;
+	extern double g_gumpSumMs;
+	extern uint32 g_gumpCount;
+	extern double g_gumpScaffMs;
+	extern double g_invPaintMs;
+	extern double g_childHogMs;
+	extern const char *g_childHogName;
 	if (_fpsDisplay) {
 		g_gumpHogMs = 0.0;
 		g_gumpHogName = "";
+		g_gumpSumMs = 0.0;
+		g_gumpCount = 0;
+		g_gumpScaffMs = 0.0;
+		g_invPaintMs = 0.0;
+		g_childHogMs = 0.0;
+		g_childHogName = "";
 	}
 	uint32 paintStart = _fpsDisplay ? g_system->getMillis() : 0;
 	_desktopGump->Paint(_screen, _lerpFactor, false);
@@ -773,16 +791,29 @@ void Ultima8Engine::paint() {
 	}
 #endif
 
-	// End _painting
+	// End _painting (TEMP diagnostic: time the flush + present, the suspected
+	// real frame ceiling).
+	extern double g_u8EndMs, g_u8UpdateMs;
+	uint32 endT0 = _fpsDisplay ? g_system->getMillis() : 0;
 	_screen->EndPainting();
+	if (_fpsDisplay)
+		g_u8EndMs = g_u8EndMs * 0.9 + (double)(g_system->getMillis() - endT0) * 0.1;
 
 	Graphics::Screen *screen = getScreen();
 	if (screen) {
 		if (_fpsDisplay)
 			drawFpsOverlay(screen);
+		uint32 updT0 = _fpsDisplay ? g_system->getMillis() : 0;
 		screen->update();
+		if (_fpsDisplay)
+			g_u8UpdateMs = g_u8UpdateMs * 0.9 + (double)(g_system->getMillis() - updT0) * 0.1;
 	}
 }
+
+// TEMP diagnostic: smoothed cost of EndPainting (flush) and screen->update()
+// (present), the post-paint frame cost.
+double g_u8EndMs = 0.0;
+double g_u8UpdateMs = 0.0;
 
 void Ultima8Engine::drawFpsOverlay(Graphics::Screen *screen) {
 	const Graphics::Font *font =
@@ -801,8 +832,16 @@ void Ultima8Engine::drawFpsOverlay(Graphics::Screen *screen) {
 
 	extern double g_gumpHogMs;
 	extern const char *g_gumpHogName;
+	extern double g_gumpSumMs;
+	extern uint32 g_gumpCount;
+	extern double g_gumpScaffMs;
+	extern double g_invPaintMs;
+	extern uint32 g_invState;
+	extern double g_childHogMs;
+	extern const char *g_childHogName;
+	extern double g_u8EndMs, g_u8UpdateMs;
 
-	const int N = 8;
+	const int N = 13;
 	Common::String lines[N];
 	lines[0] = Common::String::format("sim   %3d fps", _fpsSimRate);
 	lines[1] = Common::String::format("paint %3d fps", _fpsPaintRate);
@@ -812,6 +851,11 @@ void Ultima8Engine::drawFpsOverlay(Graphics::Screen *screen) {
 	lines[5] = Common::String::format("  blit %4.1f ms", blitMs);
 	lines[6] = Common::String::format("items %5u", items);
 	lines[7] = Common::String::format("hog %s %.1f", g_gumpHogName, g_gumpHogMs);
+	lines[8] = Common::String::format("sum %4.1f n %u", g_gumpSumMs, g_gumpCount);
+	lines[9] = Common::String::format("scaf %4.1f ms", g_gumpScaffMs);
+	lines[10] = Common::String::format("inv %4.1f st %u", g_invPaintMs, g_invState);
+	lines[11] = Common::String::format("ch %s %.1f", g_childHogName, g_childHogMs);
+	lines[12] = Common::String::format("end %4.1f upd %4.1f", g_u8EndMs, g_u8UpdateMs);
 
 	const int lh = font->getFontHeight();
 	int boxW = 0;

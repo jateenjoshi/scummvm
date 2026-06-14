@@ -19,8 +19,22 @@
  *
  */
 
+// TEMP diagnostic: sub-ms paint timing via <sys/time.h>, which drags in
+// <time.h>; let those symbols past the forbidden-symbol guard (must precede
+// the first include that pulls in common/forbidden.h).
+#define FORBIDDEN_SYMBOL_EXCEPTION_time
+#define FORBIDDEN_SYMBOL_EXCEPTION_asctime
+#define FORBIDDEN_SYMBOL_EXCEPTION_ctime
+#define FORBIDDEN_SYMBOL_EXCEPTION_gmtime
+#define FORBIDDEN_SYMBOL_EXCEPTION_localtime
+#define FORBIDDEN_SYMBOL_EXCEPTION_mktime
+#define FORBIDDEN_SYMBOL_EXCEPTION_getdate
+#define FORBIDDEN_SYMBOL_EXCEPTION_clock
+#define FORBIDDEN_SYMBOL_EXCEPTION_difftime
+
 #include "ultima/ultima8/gumps/gump.h"
 #include "common/system.h"
+#include <sys/time.h> // TEMP diagnostic: sub-ms paint timing
 #include "ultima/ultima8/gfx/render_surface.h"
 #include "ultima/ultima8/gfx/shape.h"
 #include "ultima/ultima8/gfx/shape_frame.h"
@@ -36,10 +50,26 @@ namespace Ultima {
 namespace Ultima8 {
 
 // Diagnostic (temp): the heaviest single PaintThis (a gump's own drawing,
-// excluding children) seen this frame, for the FPS overlay. Reset each frame
-// in Ultima8Engine::paint().
+// excluding children) seen this frame, plus the sum over ALL gumps and the
+// gump count, for the FPS overlay. High-res (sub-ms) so many tiny gumps that
+// getMillis() would round to 0 are still counted. Reset each frame in
+// Ultima8Engine::paint().
 double g_gumpHogMs = 0.0;
 const char *g_gumpHogName = "";
+double g_gumpSumMs = 0.0;
+uint32 g_gumpCount = 0;
+// Time spent in base Gump::Paint scaffolding (origin + clip-rect get/set/reset),
+// summed over all gumps this frame. Reset in Ultima8Engine::paint().
+double g_gumpScaffMs = 0.0;
+// Heaviest single child subtree (whole Paint) seen this frame, by class.
+double g_childHogMs = 0.0;
+const char *g_childHogName = "";
+
+static inline double tdNowMs() {
+	struct timeval tv;
+	gettimeofday(&tv, nullptr);
+	return tv.tv_sec * 1000.0 + tv.tv_usec / 1000.0;
+}
 
 DEFINE_RUNTIME_CLASSTYPE_CODE(Gump)
 
@@ -219,6 +249,9 @@ void Gump::Paint(RenderSurface *surf, int32 lerp_factor, bool scaled) {
 	// Don't paint if hidden
 	if (IsHidden()) return;
 
+	extern double g_gumpScaffMs;
+	double scaffT0 = tdNowMs();
+
 	// Get old Origin
 	int32 ox = 0, oy = 0;
 	surf->GetOrigin(ox, oy);
@@ -236,10 +269,21 @@ void Gump::Paint(RenderSurface *surf, int32 lerp_factor, bool scaled) {
 	new_rect.clip(old_rect);
 	surf->setClippingRect(new_rect);
 
-	// Paint This (timed for the diagnostic overlay: own draw, not children)
-	uint32 hogT0 = g_system->getMillis();
+	g_gumpScaffMs += tdNowMs() - scaffT0;
+
+	// Paint This (timed for the diagnostic overlay: own draw, not children).
+	// gettimeofday for sub-ms — getMillis()'s 1ms granularity rounds tiny
+	// gumps to 0, so a stack of them would be invisible to the hog.
+	extern double g_gumpSumMs;
+	extern uint32 g_gumpCount;
+	struct timeval hogTv0, hogTv1;
+	gettimeofday(&hogTv0, nullptr);
 	PaintThis(surf, lerp_factor, scaled);
-	double hogDt = (double)(g_system->getMillis() - hogT0);
+	gettimeofday(&hogTv1, nullptr);
+	double hogDt = (hogTv1.tv_sec - hogTv0.tv_sec) * 1000.0 +
+	               (hogTv1.tv_usec - hogTv0.tv_usec) / 1000.0;
+	g_gumpSumMs += hogDt;
+	g_gumpCount++;
 	if (hogDt > g_gumpHogMs) {
 		g_gumpHogMs = hogDt;
 		g_gumpHogName = GetClassType()._className;
@@ -248,11 +292,15 @@ void Gump::Paint(RenderSurface *surf, int32 lerp_factor, bool scaled) {
 	// Paint children
 	PaintChildren(surf, lerp_factor, scaled);
 
+	double scaffT1 = tdNowMs();
+
 	// Reset The Clipping Rect
 	surf->setClippingRect(old_rect);
 
 	// Reset The Origin
 	surf->SetOrigin(ox, oy);
+
+	g_gumpScaffMs += tdNowMs() - scaffT1;
 }
 
 void Gump::PaintThis(RenderSurface *surf, int32 /*lerp_factor*/, bool /*scaled*/) {
@@ -261,10 +309,22 @@ void Gump::PaintThis(RenderSurface *surf, int32 /*lerp_factor*/, bool /*scaled*/
 }
 
 void Gump::PaintChildren(RenderSurface *surf, int32 lerp_factor, bool scaled) {
+	// TEMP diagnostic: record the single heaviest child SUBTREE (whole Paint,
+	// incl its own children) seen this frame, by class. Catches gumps that
+	// override Paint() and so bypass the per-PaintThis "hog" timer.
+	extern double g_childHogMs;
+	extern const char *g_childHogName;
 	for (auto *g : _children) {
 		// Paint if not closing
-		if (!(g->_flags & FLAG_CLOSING))
+		if (!(g->_flags & FLAG_CLOSING)) {
+			double cT0 = tdNowMs();
 			g->Paint(surf, lerp_factor, scaled);
+			double cDt = tdNowMs() - cT0;
+			if (cDt > g_childHogMs) {
+				g_childHogMs = cDt;
+				g_childHogName = g->GetClassType()._className;
+			}
+		}
 	}
 }
 
