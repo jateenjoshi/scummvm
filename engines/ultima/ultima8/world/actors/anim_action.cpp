@@ -26,6 +26,16 @@
 namespace Ultima {
 namespace Ultima8 {
 
+int AnimAction::getEffectiveFrameRepeat() const {
+	const int mul = Ultima8Engine::get_instance()->getSimRateMul();
+	if (mul <= 1)
+		return _frameRepeat;
+	// 60fps sim: the anim process runs `mul`x as often. Hold each frame `mul`x
+	// as long (and add mul-1 so a 0-repeat frame still gets sub-steps) to keep
+	// wall-clock dwell and spread movement over finer interpolation sub-steps.
+	return _frameRepeat * mul + (mul - 1);
+}
+
 void AnimAction::getAnimRange(unsigned int lastanim, Direction lastdir,
 							  bool firststep, Direction dir,
 							  unsigned int &startframe, unsigned int &endframe) const {
