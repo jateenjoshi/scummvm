@@ -44,6 +44,9 @@ int32 CameraProcess::_eqY = 0;
 CameraProcess::CameraProcess() : Process(), _s(),
 	_e(), _time(0), _elapsed(0),
 	_itemNum(0), _lastFrameNum(0) {
+	// MOTION cadence: follow the avatar at the full sim rate (60fps) so the
+	// view tracks smoothly. Scripted-scroll timing is kept at 30fps in run().
+	_ticksPerRun = Kernel::TICKS_PER_FRAME;
 }
 
 CameraProcess::~CameraProcess() {
@@ -114,6 +117,7 @@ Point3 CameraProcess::GetCameraLocation() {
 // Track item, do nothing
 CameraProcess::CameraProcess(uint16 _itemnum) :
 	_e(), _time(0), _elapsed(0), _itemNum(_itemnum), _lastFrameNum(0) {
+	_ticksPerRun = Kernel::TICKS_PER_FRAME; // MOTION cadence (see default ctor)
 	_s = GetCameraLocation();
 
 	if (_itemNum) {
@@ -133,12 +137,14 @@ CameraProcess::CameraProcess(uint16 _itemnum) :
 // Stay over point
 CameraProcess::CameraProcess(const Point3 &p) :
 	_e(p), _time(0), _elapsed(0), _itemNum(0), _lastFrameNum(0) {
+	_ticksPerRun = Kernel::TICKS_PER_FRAME; // MOTION cadence (see default ctor)
 	_s = GetCameraLocation();
 }
 
 // Scroll
 CameraProcess::CameraProcess(const Point3 &p, int32 time) :
 	_e(p), _time(time), _elapsed(0), _itemNum(0), _lastFrameNum(0) {
+	_ticksPerRun = Kernel::TICKS_PER_FRAME; // MOTION cadence (see default ctor)
 	_s = GetCameraLocation();
 	debug(10, "Scrolling from (%d, %d,%d) to (%d, %d, %d) in %d frames",
 		_s.x, _s.y, _s.z, _e.x, _e.y, _e.z,  _time);
@@ -156,23 +162,40 @@ void CameraProcess::terminate() {
 }
 
 void CameraProcess::run() {
-	if (_earthquake) {
-		Common::RandomSource &rs = Ultima8Engine::get_instance()->getRandomSource();
+	// This process runs at the MOTION cadence (full sim rate). A "logic tick"
+	// is the original 30fps cadence: every run at 30fps, every other run at
+	// 60fps. Scripted-scroll timing (_time is in 30fps frames) and the
+	// earthquake shake are kept on the logic cadence so they don't speed up,
+	// while instant-follow tracking advances every run for smooth 60fps motion.
+	const int simRateMul = Ultima8Engine::get_instance()->getSimRateMul();
+	const bool logicTick = (Kernel::get_instance()->getTickNum() %
+		(Kernel::TICKS_PER_FRAME * simRateMul)) == 0;
 
-		_eqX = rs.getRandomNumberRngSigned(-_earthquake, _earthquake);
-		_eqY = rs.getRandomNumberRngSigned(-_earthquake, _earthquake);
+	if (_earthquake) {
+		if (logicTick) {
+			Common::RandomSource &rs = Ultima8Engine::get_instance()->getRandomSource();
+			_eqX = rs.getRandomNumberRngSigned(-_earthquake, _earthquake);
+			_eqY = rs.getRandomNumberRngSigned(-_earthquake, _earthquake);
+		}
 	} else {
 		_eqX = 0;
 		_eqY = 0;
 	}
 
-	if (_time && _elapsed > _time) {
-		_result = 0; // do we need this
-		CameraProcess::SetCameraProcess(nullptr); // This will terminate us
-		return;
+	if (_time) {
+		// Scripted scroll: advance the (30fps-frame) timer only on logic ticks.
+		if (logicTick) {
+			if (_elapsed > _time) {
+				_result = 0; // do we need this
+				CameraProcess::SetCameraProcess(nullptr); // This will terminate us
+				return;
+			}
+			_elapsed++;
+		}
+	} else {
+		// Instant follow: retarget every run so the camera tracks at full rate.
+		_elapsed++;
 	}
-
-	_elapsed++;
 }
 
 void CameraProcess::itemMoved() {
