@@ -527,7 +527,7 @@ Point3 AnimationTracker::getInterpolatedPosition(int fc) const {
 	int32 dy = _curr.y - _prev.y;
 	int32 dz = _curr.z - _prev.z;
 
-	int repeat = _animAction->getFrameRepeat();
+	int repeat = _animAction->getEffectiveFrameRepeat();
 
 	return Point3(_prev.x + (dx * fc) / (repeat + 1),
 				  _prev.y + (dy * fc) / (repeat + 1),

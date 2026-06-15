@@ -127,11 +127,23 @@ public:
 	}
 
 	uint32 getFrameNum() const {
-		return _tickNum / TICKS_PER_FRAME;
+		return _tickNum / _gameFrameTicks;
 	};
 	uint32 getTickNum() const {
 		return _tickNum;
 	};
+
+	//! Number of kernel ticks per 30fps "game frame". This is TICKS_PER_FRAME
+	//! by default, but is scaled up when the U8 sim runs at a higher rate (e.g.
+	//! 60fps doubles the kernel tick rate, so a 30fps game frame becomes 4
+	//! ticks). Keeping getFrameNum() in 30fps frames preserves the game clock
+	//! and all frame-based timers across sim-rate changes.
+	uint32 getGameFrameTicks() const {
+		return _gameFrameTicks;
+	}
+	void setGameFrameTicks(uint32 ticks) {
+		_gameFrameTicks = ticks ? ticks : TICKS_PER_FRAME;
+	}
 
 	static constexpr uint32 TICKS_PER_FRAME = 2;
 	static constexpr uint32 TICKS_PER_SECOND = 60;
@@ -155,6 +167,7 @@ private:
 	bool _loading;
 
 	uint32 _tickNum;
+	uint32 _gameFrameTicks;
 	unsigned int _paused;
 	bool _frameByFrame;
 

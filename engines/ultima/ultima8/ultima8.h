@@ -111,6 +111,7 @@ private:
 	bool _frameLimit;        //!< Set to true to enable frame limiting (default true)
 	bool _interpolate;       //!< Set to true to enable interpolation (default true)
 	int32 _animationRate;    //!< The animation rate, frames per second in "fast" ticks (3000 per second). Affects all processes! (default 100 = 30 fps)
+	int _simRateMul;         //!< U8 sim-rate multiplier: 1 = 30fps (default), 2 = 60fps sim. Scales _animationRate and the kernel game-frame length.
 
 	// Sort of Camera Related Stuff, move somewhere else
 
@@ -369,6 +370,10 @@ public:
 	}
 	bool isInterpolationEnabled() const {
 		return _interpolate;
+	}
+	//! U8 sim-rate multiplier: 1 = 30fps sim (default/legacy), 2 = 60fps sim.
+	int getSimRateMul() const {
+		return _simRateMul;
 	}
 };
 

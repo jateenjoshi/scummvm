@@ -54,6 +54,9 @@ ActorAnimProcess::ActorAnimProcess() : Process(), _tracker(nullptr),
 	_dir(dir_north), _action(Animation::walk), _steps(0), _firstFrame(true),
 	_currentStep(0), _repeatCounter(0), _animAborted(false),
 	_attackedSomething(false), _interpolate(false) {
+	// MOTION cadence: step once per kernel game frame so motion runs at the
+	// full sim rate (60fps when enabled) rather than the 30fps logic cadence.
+	_ticksPerRun = Kernel::TICKS_PER_FRAME;
 }
 
 ActorAnimProcess::ActorAnimProcess(Actor *actor, Animation::Sequence action,
@@ -63,6 +66,9 @@ ActorAnimProcess::ActorAnimProcess(Actor *actor, Animation::Sequence action,
 		_animAborted(false), _attackedSomething(false), _interpolate(false)  {
 	assert(actor);
 	_itemNum = actor->getObjId();
+
+	// MOTION cadence (see default ctor): full sim-rate stepping.
+	_ticksPerRun = Kernel::TICKS_PER_FRAME;
 
 	_type = ACTOR_ANIM_PROC_TYPE;
 #ifdef WATCHACTOR
@@ -159,7 +165,7 @@ void ActorAnimProcess::run() {
 
 	if (!_firstFrame)
 		_repeatCounter++;
-	if (_repeatCounter > _tracker->getAnimAction()->getFrameRepeat())
+	if (_repeatCounter > _tracker->getAnimAction()->getEffectiveFrameRepeat())
 		_repeatCounter = 0;
 
 	Actor *a = getActor(_itemNum);
@@ -346,7 +352,7 @@ void ActorAnimProcess::run() {
 #endif
 
 
-	if (_repeatCounter == _tracker->getAnimAction()->getFrameRepeat()) {
+	if (_repeatCounter == _tracker->getAnimAction()->getEffectiveFrameRepeat()) {
 		if (_tracker->isUnsupported() && pt.z > 0) {
 			_animAborted = !_tracker->getAnimAction()->hasFlags(AnimAction::AAF_UNSTOPPABLE);
 

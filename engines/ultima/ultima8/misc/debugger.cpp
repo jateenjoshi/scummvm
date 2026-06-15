@@ -75,6 +75,7 @@ Debugger::Debugger() : GUI::Debugger() {
 	registerCmd("Ultima8Engine::setVideoMode", WRAP_METHOD(Debugger, cmdSetVideoMode));
 	registerCmd("Ultima8Engine::toggleAvatarInStasis", WRAP_METHOD(Debugger, cmdAvatarInStasis));
 	registerCmd("Ultima8Engine::togglePaintEditorItems", WRAP_METHOD(Debugger, cmdShowEditorItems));
+	registerCmd("Ultima8Engine::toggle60fps", WRAP_METHOD(Debugger, cmd60fps));
 	registerCmd("Ultima8Engine::toggleShowTouchingItems", WRAP_METHOD(Debugger, cmdShowTouchingItems));
 	registerCmd("Ultima8Engine::closeItemGumps", WRAP_METHOD(Debugger, cmdCloseItemGumps));
 
@@ -265,6 +266,26 @@ bool Debugger::cmdShowEditorItems(int argc, const char **argv) {
 	g->setShowEditorItems(flag);
 	debugPrintf("showEditorItems = %s\n", strBool(flag));
 	return false;
+}
+
+bool Debugger::cmd60fps(int argc, const char **argv) {
+	if (argc > 2) {
+		debugPrintf("Usage: %s [on|off]\n", argv[0]);
+		return true;
+	}
+
+	bool flag = !ConfMan.getBool("ultima8_60fps");
+	if (argc > 1) {
+		if (scumm_stricmp(argv[1], "on") == 0 || scumm_stricmp(argv[1], "true") == 0)
+			flag = true;
+		else if (scumm_stricmp(argv[1], "off") == 0 || scumm_stricmp(argv[1], "false") == 0)
+			flag = false;
+	}
+
+	ConfMan.setBool("ultima8_60fps", flag);
+	ConfMan.flushToDisk();
+	debugPrintf("ultima8_60fps = %s (restart the engine to apply)\n", strBool(flag));
+	return true;
 }
 
 bool Debugger::cmdShowTouchingItems(int argc, const char **argv) {

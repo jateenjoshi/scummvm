@@ -45,6 +45,7 @@ private:
 	bool cmdEngineStats(int argc, const char **argv);
 	bool cmdAvatarInStasis(int argc, const char **argv);
 	bool cmdShowEditorItems(int argc, const char **argv);
+	bool cmd60fps(int argc, const char **argv);
 	bool cmdShowTouchingItems(int argc, const char **argv);
 	bool cmdCloseItemGumps(int argc, const char **argv);
 

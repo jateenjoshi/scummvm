@@ -38,7 +38,8 @@ const uint16 Kernel::PROC_TYPE_ALL = 6;
 // Used in Usecode functions to translate.
 static const uint16 CRU_PROC_TYPE_ALL = 0xc;
 
-Kernel::Kernel() : _loading(false), _tickNum(0), _paused(0),
+Kernel::Kernel() : _loading(false), _tickNum(0),
+		_gameFrameTicks(TICKS_PER_FRAME), _paused(0),
 		_runningProcess(nullptr), _frameByFrame(false) {
 	debug(1, "Creating Kernel...");
 
@@ -383,7 +384,12 @@ bool Kernel::canSave() {
 }
 
 void Kernel::save(Common::WriteStream *ws) {
-	ws->writeUint32LE(_tickNum);
+	// Store _tickNum in canonical 30fps-frame ticks (TICKS_PER_FRAME per game
+	// frame) regardless of the current sim rate, so saves stay portable between
+	// the 30fps and 60fps sims and remain compatible with older saves (which
+	// were always written at this rate). The runtime rate is restored on load.
+	const uint32 mul = _gameFrameTicks / TICKS_PER_FRAME;
+	ws->writeUint32LE(_tickNum / mul);
 	_pIDs->save(ws);
 	ws->writeUint32LE(_processes.size());
 	for (auto *p : _processes) {
@@ -403,7 +409,10 @@ void Kernel::save(Common::WriteStream *ws) {
 }
 
 bool Kernel::load(Common::ReadStream *rs, uint32 version) {
-	_tickNum = rs->readUint32LE();
+	// _tickNum is stored in canonical 30fps-frame ticks; scale back to the
+	// current sim rate (see Kernel::save).
+	const uint32 mul = _gameFrameTicks / TICKS_PER_FRAME;
+	_tickNum = rs->readUint32LE() * mul;
 
 	if (!_pIDs->load(rs, version)) return false;
 

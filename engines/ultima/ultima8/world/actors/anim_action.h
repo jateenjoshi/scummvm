@@ -126,6 +126,14 @@ public:
 		return _frameRepeat;
 	}
 
+	//! Frame repeat (anim-frame dwell, in process runs) adjusted for the
+	//! current sim rate. At the 60fps U8 sim the animation process runs twice
+	//! as often, so the dwell is doubled (and a sub-step added even for
+	//! repeat 0) to preserve wall-clock animation speed while spreading each
+	//! frame's movement over twice as many interpolation sub-steps. At the
+	//! normal 30fps sim this returns _frameRepeat unchanged.
+	int getEffectiveFrameRepeat() const;
+
 	uint32 getShapeNum() const {
 		return _shapeNum;
 	}

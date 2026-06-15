@@ -124,6 +124,7 @@ Ultima8Engine::Ultima8Engine(OSystem *syst, const Ultima::UltimaGameDescription 
 		_screen(nullptr), _fontManager(nullptr), _paletteManager(nullptr), _gameData(nullptr),
 		_world(nullptr), _desktopGump(nullptr), _gameMapGump(nullptr), _avatarMoverProcess(nullptr),
 		_frameSkip(false), _frameLimit(true), _interpolate(true), _animationRate(100),
+		_simRateMul(1),
 		_avatarInStasis(false), _cruStasis(false), _showEditorItems(false), _inversion(0),
 		_showTouching(false), _hackMoverEnabled(false), _timeOffset(0),
 		_hasCheated(false), _cheatsEnabled(false),
@@ -585,6 +586,9 @@ Common::Error Ultima8Engine::startupGame() {
 	// Position interpolation looks nice on U8, but causes Crusader to look janky.
 	ConfMan.registerDefault("interpolate", _gameInfo->_type == GameInfo::GAME_U8);
 	ConfMan.registerDefault("cheat", false);
+	// Run the U8 simulation at 60fps instead of the original fixed 30fps.
+	// Off by default: when off, behavior is identical to the original.
+	ConfMan.registerDefault("ultima8_60fps", false);
 
 	bool loaded = _game->loadFiles();
 	if (!loaded)
@@ -626,7 +630,12 @@ Common::Error Ultima8Engine::runGame() {
 		if (!_frameLimit) {
 			for (unsigned int tick = 0; tick < Kernel::TICKS_PER_FRAME; tick++) {
 				_kernel->runProcesses();
-				_desktopGump->run();
+				// Gumps run at the fixed UI cadence (TICKS_PER_SECOND, 60/sec).
+				// When the sim runs faster the kernel ticks proportionally more
+				// often, so only run gumps every _simRateMul-th tick to keep
+				// gump timers (barks, credits, fades) on their original clock.
+				if (_kernel->getTickNum() % _simRateMul == 0)
+					_desktopGump->run();
 			}
 			_inBetweenFrame = false;
 			next_ticks = _animationRate + _fastTicksNow();
@@ -639,7 +648,9 @@ Common::Error Ultima8Engine::runGame() {
 				next_ticks += _animationRate;
 				for (unsigned int tick = 0; tick < Kernel::TICKS_PER_FRAME; tick++) {
 					_kernel->runProcesses();
-					_desktopGump->run();
+					// Gumps at the fixed UI cadence (see above).
+					if (_kernel->getTickNum() % _simRateMul == 0)
+						_desktopGump->run();
 				}
 #if 0
 				debug(1, "--- NEW FRAME ---");
@@ -1467,6 +1478,16 @@ void Ultima8Engine::applyGameSettings() {
 	_frameLimit = ConfMan.getBool("frameLimit");
 	_interpolate = ConfMan.getBool("interpolate");
 	_cheatsEnabled = ConfMan.getBool("cheat");
+
+	// Sim-rate multiplier (U8 only). Doubling it runs the simulation at 60fps:
+	// the sim-frame interval (_animationRate, in 3000/sec fast-ticks) is halved
+	// and the kernel's game-frame length is scaled so getFrameNum() and every
+	// frame-based timer stay defined in 30fps frames. Crusader is unaffected.
+	// Read once here (before gameplay processes are created in newGame()).
+	_simRateMul = (GAME_IS_U8 && ConfMan.getBool("ultima8_60fps")) ? 2 : 1;
+	_animationRate = 100 / _simRateMul;
+	if (_kernel)
+		_kernel->setGameFrameTicks(Kernel::TICKS_PER_FRAME * _simRateMul);
 }
 
 void Ultima8Engine::openConfigDialog() {

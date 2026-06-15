@@ -34,6 +34,14 @@ Process::Process(ObjId it, uint16 ty)
 	if (GAME_IS_CRUSADER) {
 		// Default kernel ticks per run of processes in Crusader
 		_ticksPerRun = 1;
+	} else {
+		// Default to the "game-logic" cadence: one run per 30fps game frame.
+		// At the normal 30fps sim this is TICKS_PER_FRAME (2); when the U8 sim
+		// runs at a higher rate the kernel scales the game-frame length so this
+		// still resolves to 30 runs/sec, keeping all tick-based timers/AI on
+		// the original schedule. Movement/animation processes opt into the
+		// faster MOTION cadence explicitly (see ActorAnimProcess).
+		_ticksPerRun = Kernel::get_instance()->getGameFrameTicks();
 	}
 }
 
