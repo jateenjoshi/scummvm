@@ -587,8 +587,8 @@ Common::Error Ultima8Engine::startupGame() {
 	ConfMan.registerDefault("interpolate", _gameInfo->_type == GameInfo::GAME_U8);
 	ConfMan.registerDefault("cheat", false);
 	// Run the U8 simulation at 60fps instead of the original fixed 30fps.
-	// Off by default: when off, behavior is identical to the original.
-	ConfMan.registerDefault("ultima8_60fps", false);
+	// On by default; set to false to restore the original 30fps behavior.
+	ConfMan.registerDefault("ultima8_60fps", true);
 
 	bool loaded = _game->loadFiles();
 	if (!loaded)
