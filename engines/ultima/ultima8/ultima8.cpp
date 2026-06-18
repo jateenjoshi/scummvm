@@ -94,8 +94,6 @@
 
 //#define PAINT_TIMING 1
 
-#define GAME_FRAME_TIME 50
-
 namespace Ultima {
 namespace Ultima8 {
 
@@ -132,7 +130,7 @@ Ultima8Engine::Ultima8Engine(OSystem *syst, const Ultima::UltimaGameDescription 
 		_hasCheated(false), _cheatsEnabled(false),
 		_fontOverride(false), _fontAntialiasing(false), _audioMixer(0), _inverterGump(nullptr),
 		_lerpFactor(256), _inBetweenFrame(false), _crusaderTeleporting(false), _moveKeyFrame(0),
-		_highRes(false), _priorFrameCounterTime(0),
+		_highRes(false),
 		_fpsDisplay(false), _fpsWindowStart(0), _fpsPaintFrames(0),
 		_fpsSimFrames(0), _fpsPaintRate(0), _fpsSimRate(0), _fpsPaintMs(0.0) {
 	_instance = this;
@@ -2012,19 +2010,12 @@ void Ultima8Engine::showSplashScreen() {
 }
 
 bool Ultima8Engine::pollEvent(Common::Event &event) {
-	uint32 timer = g_system->getMillis();
-
-	if (timer >= (_priorFrameCounterTime + GAME_FRAME_TIME)) {
-		// Time to build up next game frame
-		_priorFrameCounterTime = timer;
-
-		// Render anything pending for the screen
-		Graphics::Screen *screen = getScreen();
-		if (screen)
-			screen->update();
-	}
-
-	// Event handling
+	// This used to present the screen on a 50ms timer to pace the frame, but
+	// that predates the render-snapshot loop: runGame() now calls paint() (and
+	// thus screen->update()) every iteration. With vsync on, the extra present
+	// added a second refresh-blocking wait per frame, capping the loop at ~30fps
+	// and causing 60/30 judder. paint() is now the sole presenter, so the loop
+	// holds a solid 60fps.
 	return g_system->getEventManager()->pollEvent(event);
 }
 

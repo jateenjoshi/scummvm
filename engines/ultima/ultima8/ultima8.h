@@ -104,7 +104,6 @@ private:
 	// Timing stuff
 	int32 _lerpFactor;       //!< Interpolation factor for this frame (0-256)
 	bool _inBetweenFrame;    //!< Set true if we are doing an inbetween frame
-	uint32 _priorFrameCounterTime;
 
 	// On-screen FPS / frame-time diagnostic overlay (toggle: 'p' or 'fps').
 	bool _fpsDisplay;            //!< Whether to draw the overlay
