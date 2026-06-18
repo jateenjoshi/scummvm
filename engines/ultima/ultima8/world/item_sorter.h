@@ -63,6 +63,11 @@ public:
 	// Finishes the display list and Paints
 	void PaintDisplayList(RenderSurface *surf, bool item_highlight = false, bool showFootpads = false, int gridlines = 0);
 
+	// Paint an outline around the item with the given id (if currently in the
+	// display list), using col32 (0 = default). Must follow PaintDisplayList so
+	// the item's screenspace position is up to date.
+	void PaintHoverHighlight(RenderSurface *surf, uint16 itemId, uint32 color = 0);
+
 	// Trace and find an object. Returns objid.
 	// If face is non-NULL, also return the face of the 3d bbox (x,y) is on
 	uint16 Trace(int32 x, int32 y, HitFace *face = 0, bool item_highlight = false);

@@ -156,6 +156,18 @@ protected:
 	double _profMapMs;
 	uint32 _profItemCount;
 
+	// Actor currently under the mouse cursor (0 = none). Recomputed every paint
+	// so the hover outline tracks the cursor and reflects live alignment.
+	ObjId _hoverActorId;
+
+	//! Find the actor (if any) under the mouse cursor and store it in
+	//! _hoverActorId for the hover outline.
+	void updateHoverActor();
+
+	//! Outline colour for the hovered actor: green if friendly to the avatar,
+	//! red if hostile. Evaluated from live alignment, so it flips immediately.
+	uint32 hoverOutlineColor(uint16 actorId) const;
+
 	static bool _highlightItems;
 	static bool _clickToMove;
 	static bool _clickToAttack;
