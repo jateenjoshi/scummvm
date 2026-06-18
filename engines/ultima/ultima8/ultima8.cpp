@@ -621,10 +621,18 @@ static uint32 _fastTicksNow() {
 Common::Error Ultima8Engine::runGame() {
 	_isRunning = true;
 
+	// TEMP: uncap fps experiment — turn vsync off so screen->update() no longer
+	// blocks on the display refresh. The loop then paints as fast as the CPU
+	// allows (expect tearing; the monitor still only shows ~60 of them).
+	g_system->beginGFXTransaction();
+	g_system->setFeatureState(OSystem::kFeatureVSync, false);
+	g_system->endGFXTransaction();
+
 	int32 next_ticks = _fastTicksNow();  // Next time is right now!
 
 	Common::Event event;
 	while (_isRunning) {
+		uint32 tIter0 = g_system->getMillis(); // TEMP probe (loop top)
 		_inBetweenFrame = true;  // Will get set false if it's not an _inBetweenFrame
 
 		if (!_frameLimit) {
@@ -689,6 +697,25 @@ Common::Error Ultima8Engine::runGame() {
 		if (!_inBetweenFrame && _gameMapGump)
 			_gameMapGump->buildRenderSnapshot();
 
+		// --- TEMP: non-paint loop work, split by sim-frame vs in-between ---
+		{
+			uint32 work = g_system->getMillis() - tIter0; // sim + events + snapshot
+			static uint32 nSim = 0, sumSim = 0, worstSim = 0;
+			static uint32 nTween = 0, sumTween = 0;
+			if (!_inBetweenFrame) {
+				++nSim; sumSim += work;
+				if (work > worstSim) worstSim = work;
+			} else {
+				++nTween; sumTween += work;
+			}
+			if (nSim + nTween >= 180) {
+				debug("LOOPWORK: sim-frames %u avg %.1fms (worst %ums) | tween-frames %u avg %.1fms",
+					nSim, nSim ? (float)sumSim / nSim : 0.f, worstSim,
+					nTween, nTween ? (float)sumTween / nTween : 0.f);
+				nSim = sumSim = worstSim = nTween = sumTween = 0;
+			}
+		}
+
 		// Paint Screen
 		paint();
 
@@ -708,8 +735,10 @@ Common::Error Ultima8Engine::runGame() {
 		//
 		// So only sleep when vsync isn't doing the pacing, to avoid spinning the
 		// CPU; with vsync on, let update() be the throttle.
-		if (!g_system->getFeatureState(OSystem::kFeatureVSync))
-			g_system->delayMillis(5);
+		// TEMP: uncap fps experiment — skip the anti-spin delay so the loop is
+		// limited only by CPU work, not by this throttle.
+		//if (!g_system->getFeatureState(OSystem::kFeatureVSync))
+		//	g_system->delayMillis(5);
 	}
 	return Common::kNoError;
 }
@@ -731,6 +760,8 @@ void Ultima8Engine::paint() {
 
 	if (!_screen) // need to worry if the graphics system has been started. Need nicer way.
 		return;
+
+	uint32 tDraw0 = g_system->getMillis(); // TEMP probe
 
 	// Begin _painting
 	_screen->BeginPainting();
@@ -760,9 +791,41 @@ void Ultima8Engine::paint() {
 	// End _painting
 	_screen->EndPainting();
 
+	uint32 tDraw1 = g_system->getMillis(); // TEMP probe (draw done)
+
 	Graphics::Screen *screen = getScreen();
 	if (screen)
 		screen->update();
+
+	// --- TEMP: on-screen frame-delivery cadence + draw/present split probe ---
+	{
+		static uint32 prevUpd = 0;
+		static uint32 nFrames = 0, nHit = 0, nMiss1 = 0, nSlow = 0;
+		static uint32 sumDelta = 0, worst = 0;
+		static uint32 sumDraw = 0, sumPresent = 0;
+		uint32 nowUpd = g_system->getMillis();
+		sumDraw += tDraw1 - tDraw0;     // BeginPainting..EndPainting (blit/sort)
+		sumPresent += nowUpd - tDraw1;  // screen->update() (SDL present/flush)
+		if (prevUpd != 0) {
+			uint32 d = nowUpd - prevUpd;
+			++nFrames;
+			sumDelta += d;
+			if (d > worst) worst = d;
+			if (d <= 20)        ++nHit;    // ~60Hz, hit the refresh
+			else if (d <= 36)   ++nMiss1;  // dropped ~one refresh (~30Hz)
+			else                ++nSlow;   // worse
+			if (nFrames >= 180) {          // ~report every few seconds
+				debug("PAINTCADENCE: %.1f fps avg | 60Hz:%u%% 30Hz:%u%% slow:%u%% | worst %ums | draw %.1fms present %.1fms",
+					1000.0f * nFrames / sumDelta,
+					nHit * 100 / nFrames, nMiss1 * 100 / nFrames, nSlow * 100 / nFrames,
+					worst,
+					(float)sumDraw / nFrames, (float)sumPresent / nFrames);
+				nFrames = nHit = nMiss1 = nSlow = sumDelta = worst = 0;
+				sumDraw = sumPresent = 0;
+			}
+		}
+		prevUpd = nowUpd;
+	}
 }
 
 Common::Error Ultima8Engine::changeVideoMode(int width, int height) {
@@ -1923,17 +1986,10 @@ void Ultima8Engine::showSplashScreen() {
 }
 
 bool Ultima8Engine::pollEvent(Common::Event &event) {
-	uint32 timer = g_system->getMillis();
-
-	if (timer >= (_priorFrameCounterTime + GAME_FRAME_TIME)) {
-		// Time to build up next game frame
-		_priorFrameCounterTime = timer;
-
-		// Render anything pending for the screen
-		Graphics::Screen *screen = getScreen();
-		if (screen)
-			screen->update();
-	}
+	// NOTE: this used to also call screen->update() on a 50ms timer to pace the
+	// frame, but runGame()'s paint() now presents every iteration. With vsync on
+	// that extra present added a second vsync-blocking wait per frame, capping
+	// the loop at ~30fps and causing 60/30 judder. paint() is the sole present.
 
 	// Event handling
 	return g_system->getEventManager()->pollEvent(event);

@@ -49,14 +49,15 @@ int GameMapGump::_gridlines = 0;
 
 GameMapGump::GameMapGump() :
 	Gump(), _displayDragging(false), _displayList(0), _draggingShape(0),
-		_draggingFrame(0), _draggingFlags(0) {
+		_draggingFrame(0), _draggingFlags(0),
+		_renderSerial(0), _sortedSerial(0), _sortedClip() {
 	_displayList = new ItemSorter(2048);
 }
 
 GameMapGump::GameMapGump(int x, int y, int width, int height) :
 		Gump(x, y, width, height, 0, FLAG_DONT_SAVE | FLAG_CORE_GUMP, LAYER_GAMEMAP),
 		_displayList(0), _displayDragging(false), _draggingShape(0), _draggingFrame(0),
-		_draggingFlags(0) {
+		_draggingFlags(0), _renderSerial(0), _sortedSerial(0), _sortedClip() {
 	// Offset the gump. We want 0,0 to be the centre
 	_dims.moveTo(-_dims.width() / 2, -_dims.height() / 2);
 
@@ -166,6 +167,11 @@ void GameMapGump::buildRenderSnapshot() {
 
 	_snapshot._frameNum = gametick;
 	_snapshot._valid = true;
+
+	// New snapshot -> the cached display-list sort is stale. Bump the serial so
+	// the next PaintThis rebuilds it (and subsequent in-between frames of this
+	// sim step re-project the rebuilt list instead of re-sorting).
+	_renderSerial++;
 }
 
 // Linear interpolation matching Item::doLerp, so positions are bit-identical
@@ -190,13 +196,33 @@ void GameMapGump::PaintThis(RenderSurface *surf, int32 lerp_factor, bool scaled)
 	           lerp32(_snapshot._camPrev.z, _snapshot._camNext.z, lerp_factor));
 
 	Common::Rect32 clipWindow = surf->getClippingRect();
+
+	int gridlines = _gridlines;
+	if (gridlines < 0) {
+		World *world = World::get_instance();
+		CurrentMap *map = world ? world->getCurrentMap() : nullptr;
+		gridlines = map ? map->getChunkSize() : 0;
+	}
+
+	// The depth sort is (near-)invariant under camera interpolation, so we sort
+	// the display list once per snapshot and only re-project + re-blit the
+	// in-between frames of the same sim step. Rebuild when the snapshot changed,
+	// the clip window changed, or the list can't be re-projected (sorter debug).
+	bool needSort = _sortedSerial != _renderSerial ||
+	                clipWindow != _sortedClip ||
+	                !_displayList->canReproject();
+
+	if (!needSort) {
+		_displayList->RepaintInterpolated(surf, loc, lerp_factor,
+		                                  _highlightItems, _showFootpads, gridlines);
+		return;
+	}
+
 	_displayList->BeginDisplayList(clipWindow, loc);
 
 	for (const RenderItemSnapshot &ri : _snapshot._items) {
-		Point3 p(lerp32(ri._lPrev.x, ri._lNext.x, lerp_factor),
-		         lerp32(ri._lPrev.y, ri._lNext.y, lerp_factor),
-		         lerp32(ri._lPrev.z, ri._lNext.z, lerp_factor));
-		_displayList->AddItem(p, ri._shape, ri._frame, ri._flags, ri._extFlags, ri._objId);
+		_displayList->AddItem(ri._lPrev, ri._lNext, lerp_factor,
+		                      ri._shape, ri._frame, ri._flags, ri._extFlags, ri._objId);
 	}
 
 	// Dragging overlay.
@@ -206,14 +232,10 @@ void GameMapGump::PaintThis(RenderSurface *surf, int32 lerp_factor, bool scaled)
 		                      Item::EXT_TRANSPARENT);
 	}
 
-	int gridlines = _gridlines;
-	if (gridlines < 0) {
-		World *world = World::get_instance();
-		CurrentMap *map = world ? world->getCurrentMap() : nullptr;
-		gridlines = map ? map->getChunkSize() : 0;
-	}
-
 	_displayList->PaintDisplayList(surf, _highlightItems, _showFootpads, gridlines);
+
+	_sortedSerial = _renderSerial;
+	_sortedClip = clipWindow;
 }
 
 // Trace a click, and return ObjId

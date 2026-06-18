@@ -32,6 +32,7 @@ namespace Ultima {
 namespace Ultima8 {
 
 class Shape;
+class ShapeFrame;
 
 /**
  * This class is basically private to ItemSorter, but is in a separate header
@@ -49,7 +50,7 @@ struct SortItem {
 			_occl(false), _solid(false), _draw(false), _roof(false),
 			_noisy(false), _anim(false), _trans(false), _fixed(false),
 			_land(false), _occluded(false), _sprite(false),
-			_invitem(false) { }
+			_invitem(false), _boxPrev(), _boxNext(), _framePtr(nullptr) { }
 
 	SortItem                *_next;
 	SortItem                *_prev;
@@ -118,6 +119,14 @@ struct SortItem {
 	bool    _occluded : 1;       // Set true if occluded
 
 	int32   _order;      // Rendering _order. -1 is not yet drawn
+
+	// Interpolation endpoints so an already-sorted list can be re-projected
+	// for the in-between frames of a sim step without rebuilding the sort.
+	// _boxPrev/_boxNext are the item's worldspace box at the snapshot's two
+	// lerp endpoints (equal for static items); _framePtr caches the shape
+	// frame so re-projection needs no shape-archive lookup.
+	Box     _boxPrev, _boxNext;
+	const ShapeFrame *_framePtr;
 
 	// Note that PriorityQueue could be used here, BUT there is no guarantee that it's implementation
 	// will be friendly to insertions

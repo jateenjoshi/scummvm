@@ -22,6 +22,7 @@
 #ifndef ULTIMA8_GUMPS_GAMEMAPGUMP_H
 #define ULTIMA8_GUMPS_GAMEMAPGUMP_H
 
+#include "common/rect.h"
 #include "ultima/ultima8/gumps/gump.h"
 #include "ultima/ultima8/misc/classtype.h"
 #include "ultima/ultima8/misc/point3.h"
@@ -116,6 +117,15 @@ protected:
 	// Immutable per-frame render snapshot (built in the sim phase, consumed
 	// read-only by PaintThis). Transient — not saved.
 	RenderSnapshot _snapshot;
+
+	// Display-list sort caching. The sorted order is (near-)invariant under
+	// camera interpolation, so we sort once per snapshot and only re-project +
+	// re-blit the in-between frames. _renderSerial bumps on every snapshot
+	// build; _sortedSerial/_sortedClip record what the display list was sorted
+	// for, so PaintThis knows when a rebuild is needed.
+	uint32 _renderSerial;
+	uint32 _sortedSerial;
+	Common::Rect32 _sortedClip;
 
 	static bool _highlightItems;
 	static bool _showFootpads;

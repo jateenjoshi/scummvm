@@ -58,10 +58,24 @@ public:
 	void BeginDisplayList(const Common::Rect32 &clipWindow, const Point3 &cam);
 
 	void AddItem(const Point3 &pt, uint32 shape_num, uint32 frame_num, uint32 item_flags, uint32 ext_flags, uint16 item_num = 0);
+	// Add an item from its two interpolation endpoints. The display list is
+	// built/sorted at the given lerp_factor, but the endpoints are retained so
+	// the list can later be cheaply re-projected (see RepaintInterpolated).
+	void AddItem(const Point3 &prev, const Point3 &next, int32 lerp_factor, uint32 shape_num, uint32 frame_num, uint32 item_flags, uint32 ext_flags, uint16 item_num = 0);
 	void AddItem(const Item *);                   // Add an Item. SetupLerp() MUST have been called
 
 	// Finishes the display list and Paints
 	void PaintDisplayList(RenderSurface *surf, bool item_highlight = false, bool showFootpads = false, int gridlines = 0);
+
+	// Re-project the already-built display list to a new interpolated camera
+	// and per-item positions, then paint it reusing the cached depth order and
+	// dependency graph. Cheap O(n): no re-sorting. Only valid after a
+	// PaintDisplayList build and while canReproject() is true.
+	void RepaintInterpolated(RenderSurface *surf, const Point3 &cam, int32 lerp_factor, bool item_highlight = false, bool showFootpads = false, int gridlines = 0);
+
+	// True if the built list can be cheaply re-projected rather than rebuilt
+	// (i.e. a list exists and sorter debugging isn't active).
+	bool canReproject() const { return _sortLimit == 0 && _items != nullptr; }
 
 	// Trace and find an object. Returns objid.
 	// If face is non-NULL, also return the face of the 3d bbox (x,y) is on
@@ -71,6 +85,14 @@ public:
 
 private:
 	bool PaintSortItem(RenderSurface *surf, SortItem *si, bool showFootpad, int gridlines);
+
+	// Re-project a single sorted item to the given interpolation factor using
+	// the current camera (_camSx/_camSy). Recomputes screenspace only.
+	void reprojectItem(SortItem *si, int32 lerp_factor);
+
+	// Walk the sorted list and paint (and optional highlight pass). Shared by
+	// PaintDisplayList and RepaintInterpolated.
+	void paintSortedList(RenderSurface *surf, bool item_highlight, bool showFootpads, int gridlines);
 };
 
 } // End of namespace Ultima8

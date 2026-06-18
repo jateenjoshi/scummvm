@@ -45,6 +45,14 @@ namespace Ultima8 {
 static const uint32 TRANSPARENT_COLOR = TEX32_PACK_RGBA(0x7F, 0x00, 0x00, 0x7F);
 static const uint32 HIGHLIGHT_COLOR = TEX32_PACK_RGBA(0xFF, 0xFF, 0x00, 0x1F);
 
+// Linear interpolation matching Item::doLerp, so re-projected positions are
+// bit-identical to the live-item path.
+static inline int32 lerp32(int32 a, int32 b, int32 factor) {
+	if (factor == 256) return b;
+	if (factor == 0) return a;
+	return (a * (256 - factor) + b * factor) >> 8;
+}
+
 ItemSorter::ItemSorter(int capacity) :
 	_shapes(nullptr), _clipWindow(0, 0, 0, 0), _items(nullptr), _itemsTail(nullptr),
 	_itemsUnused(nullptr), _painted(nullptr), _camSx(0), _camSy(0),
@@ -103,6 +111,11 @@ void ItemSorter::BeginDisplayList(const Common::Rect32 &clipWindow, const Point3
 }
 
 void ItemSorter::AddItem(const Point3 &pt, uint32 shapeNum, uint32 frame_num, uint32 flags, uint32 ext_flags, uint16 itemNum) {
+	// Static (non-interpolated) item: both lerp endpoints are the same point.
+	AddItem(pt, pt, 256, shapeNum, frame_num, flags, ext_flags, itemNum);
+}
+
+void ItemSorter::AddItem(const Point3 &prev, const Point3 &next, int32 lerp_factor, uint32 shapeNum, uint32 frame_num, uint32 flags, uint32 ext_flags, uint16 itemNum) {
 
 	// First thing, get a SortItem to use (first of unused)
 	if (!_itemsUnused)
@@ -133,6 +146,18 @@ void ItemSorter::AddItem(const Point3 &pt, uint32 shapeNum, uint32 frame_num, ui
 	// Dimensions
 	int32 xd, yd, zd;
 	info->getFootpadWorld(xd, yd, zd, flags & Item::FLG_FLIPPED);
+
+	// Retain the interpolation endpoints and frame so the sorted list can be
+	// re-projected for the in-between frames of this sim step without rebuilding
+	// (see RepaintInterpolated). The sort itself uses the position at the
+	// current lerp_factor.
+	si->_boxPrev = Box(prev.x, prev.y, prev.z, xd, yd, zd);
+	si->_boxNext = Box(next.x, next.y, next.z, xd, yd, zd);
+	si->_framePtr = frame;
+
+	const Point3 pt(lerp32(prev.x, next.x, lerp_factor),
+	                lerp32(prev.y, next.y, lerp_factor),
+	                lerp32(prev.z, next.z, lerp_factor));
 
 	// Worldspace bounding box
 	Box box(pt.x, pt.y, pt.z, xd, yd, zd);
@@ -365,6 +390,10 @@ void ItemSorter::PaintDisplayList(RenderSurface *surf, bool item_highlight, bool
 	}
 #endif
 
+	paintSortedList(surf, item_highlight, showFootpads, gridlines);
+}
+
+void ItemSorter::paintSortedList(RenderSurface *surf, bool item_highlight, bool showFootpads, int gridlines) {
 	SortItem *it = _items;
 	SortItem *end = nullptr;
 	_painted = nullptr;  // Reset the paint tracking
@@ -393,6 +422,42 @@ void ItemSorter::PaintDisplayList(RenderSurface *surf, bool item_highlight, bool
 		}
 
 	}
+}
+
+void ItemSorter::reprojectItem(SortItem *si, int32 lerp_factor) {
+	// Interpolated worldspace box (static items have equal endpoints).
+	Box box(lerp32(si->_boxPrev._x, si->_boxNext._x, lerp_factor),
+	        lerp32(si->_boxPrev._y, si->_boxNext._y, lerp_factor),
+	        lerp32(si->_boxPrev._z, si->_boxNext._z, lerp_factor),
+	        si->_boxPrev._xd, si->_boxPrev._yd, si->_boxPrev._zd);
+	si->setBoxBounds(box, _camSx, _camSy);
+
+	// Real Screenspace from shape frame (mirrors AddItem).
+	const ShapeFrame *frame = si->_framePtr;
+	if (si->_flags & Item::FLG_FLIPPED) {
+		si->_sr.left = si->_sxBot + frame->_xoff - frame->_width;
+		si->_sr.top = si->_syBot - frame->_yoff;
+	} else {
+		si->_sr.left = si->_sxBot - frame->_xoff;
+		si->_sr.top = si->_syBot - frame->_yoff;
+	}
+	si->_sr.right = si->_sr.left + frame->_width;
+	si->_sr.bottom = si->_sr.top + frame->_height;
+
+	// Re-arm for painting. The depth order, dependency graph and occlusion
+	// were resolved by the sort build and are reused as-is.
+	si->_order = -1;
+}
+
+void ItemSorter::RepaintInterpolated(RenderSurface *surf, const Point3 &cam, int32 lerp_factor, bool item_highlight, bool showFootpads, int gridlines) {
+	// Camera offset for this interpolated frame (see BeginDisplayList).
+	_camSx = (cam.x - cam.y) / 4;
+	_camSy = (cam.x + cam.y) / 8 - cam.z;
+
+	for (SortItem *si = _items; si != nullptr; si = si->_next)
+		reprojectItem(si, lerp_factor);
+
+	paintSortedList(surf, item_highlight, showFootpads, gridlines);
 }
 
 /**
