@@ -19,6 +19,10 @@
  *
  */
 
+// TEMP (autopilot diagnostic): allow getenv() so the stutter-driver can be
+// toggled from the shell via U8_AUTOPILOT.
+#define FORBIDDEN_SYMBOL_EXCEPTION_getenv
+
 #include "ultima/ultima8/ultima8.h"
 
 #include "common/file.h"
@@ -647,9 +651,40 @@ Common::Error Ultima8Engine::runGame() {
 	const double paintBudgetMs = 1000.0 / 240.0;
 	double nextPaintMs = g_system->getMillis();
 
+	// TEMP (autopilot diagnostic): when U8_AUTOPILOT is set in the environment,
+	// drive the avatar (run + wander) and log the overlay metrics to stderr once
+	// a second, then quit after a fixed duration. Lets us reproduce and localize
+	// the sim-side stutter headlessly.
+	const bool autopilot = getenv("U8_AUTOPILOT") != nullptr;
+	uint32 autopilotDeadline = autopilot ? g_system->getMillis() + 60000 : 0;
+	int autopilotFrame = 0;
+	if (autopilot) {
+		setFpsDisplay(true);
+		warning("AUTOPILOT: enabled, running ~60s");
+	}
+
 	Common::Event event;
 	while (_isRunning) {
 		_inBetweenFrame = true;  // Will get set false if it's not an _inBetweenFrame
+
+		// Autopilot driving (diagnostic): set movement flags before the sim block
+		// runs so the kernel acts on them this frame.
+		if (autopilot) {
+			if (g_system->getMillis() >= autopilotDeadline) {
+				_isRunning = false;
+			} else if (_avatarMoverProcess && getMainActor()) {
+				autopilotFrame++;
+				handleActionDown(ACTION_MOVE_RUN);
+				int phase = autopilotFrame % 60;
+				if (phase == 0)
+					handleActionDown(((autopilotFrame / 60) & 1) ? ACTION_TURN_LEFT : ACTION_TURN_RIGHT);
+				else if (phase == 12) {
+					handleActionUp(ACTION_TURN_LEFT);
+					handleActionUp(ACTION_TURN_RIGHT);
+				}
+				handleActionDown(ACTION_MOVE_FORWARD);
+			}
+		}
 
 		// Diagnostic: time the sim block (kernel process runs) for this frame so
 		// the overlay can show sim-side hitches, which the paint profiler can't see.
@@ -751,6 +786,13 @@ Common::Error Ultima8Engine::runGame() {
 				_fpsPaintFrames = 0;
 				_fpsSimFrames = 0;
 				_fpsWindowStart = nowMs;
+				if (autopilot) {
+					double sortMs = _gameMapGump ? _gameMapGump->getProfSortMs() : 0.0;
+					uint32 items = _gameMapGump ? _gameMapGump->getProfItemCount() : 0;
+					warning("AP paint=%d sim=%d | paintMs=%.1f sortMs=%.1f items=%u | simMs=%.1f simHi=%.0f proc=%s %.0f",
+					        _fpsPaintRate, _fpsSimRate, _fpsPaintMs, sortMs, items,
+					        _fpsSimMs, _fpsSimWorstMs, _fpsWorstProcName, _fpsWorstProcMs);
+				}
 				// Reset the per-window worst-case hitch trackers.
 				_fpsSimWorstMs = 0.0;
 				_fpsWorstProcMs = 0.0;
