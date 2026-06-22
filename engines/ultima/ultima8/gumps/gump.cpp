@@ -20,6 +20,7 @@
  */
 
 #include "ultima/ultima8/gumps/gump.h"
+#include "common/system.h"
 #include "ultima/ultima8/gfx/render_surface.h"
 #include "ultima/ultima8/gfx/shape.h"
 #include "ultima/ultima8/gfx/shape_frame.h"
@@ -33,6 +34,16 @@
 
 namespace Ultima {
 namespace Ultima8 {
+
+// Diagnostic: the heaviest single PaintThis (a gump's own drawing, excluding
+// children) seen this frame, for the FPS overlay. Reset each frame in
+// Ultima8Engine::paint().
+double g_gumpHogMs = 0.0;
+const char *g_gumpHogName = "";
+// When false (overlay hidden), skip the per-gump paint timing entirely so the
+// diagnostic adds zero cost in this hot, recursive path. Set once per frame
+// from Ultima8Engine::paint().
+bool g_gumpProfiling = false;
 
 DEFINE_RUNTIME_CLASSTYPE_CODE(Gump)
 
@@ -229,8 +240,18 @@ void Gump::Paint(RenderSurface *surf, int32 lerp_factor, bool scaled) {
 	new_rect.clip(old_rect);
 	surf->setClippingRect(new_rect);
 
-	// Paint This
+	// Paint This (timed for the diagnostic overlay: own draw, not children).
+	// Gated on g_gumpProfiling so a hidden overlay costs nothing here.
+	const bool prof = g_gumpProfiling;
+	uint32 hogT0 = prof ? g_system->getMillis() : 0;
 	PaintThis(surf, lerp_factor, scaled);
+	if (prof) {
+		double hogDt = (double)(g_system->getMillis() - hogT0);
+		if (hogDt > g_gumpHogMs) {
+			g_gumpHogMs = hogDt;
+			g_gumpHogName = GetClassType()._className;
+		}
+	}
 
 	// Paint children
 	PaintChildren(surf, lerp_factor, scaled);

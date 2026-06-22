@@ -76,6 +76,7 @@ Debugger::Debugger() : GUI::Debugger() {
 	registerCmd("Ultima8Engine::toggleAvatarInStasis", WRAP_METHOD(Debugger, cmdAvatarInStasis));
 	registerCmd("Ultima8Engine::togglePaintEditorItems", WRAP_METHOD(Debugger, cmdShowEditorItems));
 	registerCmd("Ultima8Engine::toggleShowTouchingItems", WRAP_METHOD(Debugger, cmdShowTouchingItems));
+	registerCmd("fps", WRAP_METHOD(Debugger, cmdToggleFps));
 	registerCmd("Ultima8Engine::closeItemGumps", WRAP_METHOD(Debugger, cmdCloseItemGumps));
 
 	registerCmd("CameraProcess::moveToAvatar", WRAP_METHOD(Debugger, cmdCameraOnAvatar));
@@ -284,6 +285,21 @@ bool Debugger::cmdShowTouchingItems(int argc, const char **argv) {
 
 	g->setShowTouchingItems(flag);
 	debugPrintf("showTouchingItems = %s\n", strBool(flag));
+	return false;
+}
+
+bool Debugger::cmdToggleFps(int argc, const char **argv) {
+	Ultima8Engine *g = Ultima8Engine::get_instance();
+	bool flag = !g->isFpsDisplay();
+	if (argc > 1) {
+		if (scumm_stricmp(argv[1], "on") == 0 || scumm_stricmp(argv[1], "true") == 0)
+			flag = true;
+		else if (scumm_stricmp(argv[1], "off") == 0 || scumm_stricmp(argv[1], "false") == 0)
+			flag = false;
+	}
+
+	g->setFpsDisplay(flag);
+	debugPrintf("fpsDisplay = %s\n", strBool(flag));
 	return false;
 }
 

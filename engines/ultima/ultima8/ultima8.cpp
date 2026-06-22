@@ -24,6 +24,8 @@
 #include "common/file.h"
 #include "common/rational.h"
 #include "common/translation.h"
+#include "graphics/fontman.h"
+#include "graphics/font.h"
 #include "common/compression/unzip.h"
 #include "engines/dialogs.h"
 #include "engines/util.h"
@@ -129,7 +131,9 @@ Ultima8Engine::Ultima8Engine(OSystem *syst, const Ultima::UltimaGameDescription 
 		_hasCheated(false), _cheatsEnabled(false),
 		_fontOverride(false), _fontAntialiasing(false), _audioMixer(0), _inverterGump(nullptr),
 		_lerpFactor(256), _inBetweenFrame(false), _crusaderTeleporting(false), _moveKeyFrame(0),
-		_highRes(false), _priorFrameCounterTime(0) {
+		_highRes(false), _priorFrameCounterTime(0),
+		_fpsDisplay(false), _fpsWindowStart(0), _fpsPaintFrames(0),
+		_fpsSimFrames(0), _fpsPaintRate(0), _fpsSimRate(0), _fpsPaintMs(0.0) {
 	_instance = this;
 }
 
@@ -678,6 +682,25 @@ Common::Error Ultima8Engine::runGame() {
 		if (!_inBetweenFrame && _gameMapGump)
 			_gameMapGump->buildRenderSnapshot();
 
+		// FPS sampling (only while the overlay is shown): every painted iteration
+		// counts as a paint; iterations where the sim actually advanced count as a
+		// sim frame. Recompute the rates once per second.
+		if (_fpsDisplay) {
+			_fpsPaintFrames++;
+			if (!_inBetweenFrame)
+				_fpsSimFrames++;
+			uint32 nowMs = g_system->getMillis();
+			if (_fpsWindowStart == 0)
+				_fpsWindowStart = nowMs;
+			else if (nowMs - _fpsWindowStart >= 1000) {
+				_fpsPaintRate = _fpsPaintFrames;
+				_fpsSimRate = _fpsSimFrames;
+				_fpsPaintFrames = 0;
+				_fpsSimFrames = 0;
+				_fpsWindowStart = nowMs;
+			}
+		}
+
 		// Paint Screen
 		paint();
 
@@ -725,7 +748,24 @@ void Ultima8Engine::paint() {
 	_screen->fill32(TEX32_PACK_RGB(0x10, 0xFF, 0x10), r);
 #endif
 
+	extern double g_gumpHogMs;
+	extern const char *g_gumpHogName;
+	extern bool g_gumpProfiling;
+	// Drives the per-gump paint timing for this frame; when off, Gump::Paint
+	// skips its getMillis() calls entirely.
+	g_gumpProfiling = _fpsDisplay;
+	if (_fpsDisplay) {
+		g_gumpHogMs = 0.0;
+		g_gumpHogName = "";
+	}
+	uint32 paintStart = _fpsDisplay ? g_system->getMillis() : 0;
 	_desktopGump->Paint(_screen, _lerpFactor, false);
+	if (_fpsDisplay) {
+		// Smooth the per-frame paint cost (1ms timer resolution, so this is a
+		// rough gauge for sub-ms paints).
+		double ms = (double)(g_system->getMillis() - paintStart);
+		_fpsPaintMs = _fpsPaintMs * 0.9 + ms * 0.1;
+	}
 #ifdef PAINT_TIMING
 	tpaint += g_system->getMillis();
 
@@ -738,8 +778,54 @@ void Ultima8Engine::paint() {
 	_screen->EndPainting();
 
 	Graphics::Screen *screen = getScreen();
-	if (screen)
+	if (screen) {
+		if (_fpsDisplay)
+			drawFpsOverlay(screen);
 		screen->update();
+	}
+}
+
+void Ultima8Engine::drawFpsOverlay(Graphics::Screen *screen) {
+	const Graphics::Font *font =
+		Graphics::FontManager::instance().getFontByUsage(Graphics::FontManager::kConsoleFont);
+	if (!font)
+		return;
+
+	double mapMs = 0.0, sortMs = 0.0, blitMs = 0.0;
+	uint32 items = 0;
+	if (_gameMapGump) {
+		mapMs = _gameMapGump->getProfMapMs();
+		sortMs = _gameMapGump->getProfSortMs();
+		blitMs = _gameMapGump->getProfBlitMs();
+		items = _gameMapGump->getProfItemCount();
+	}
+
+	extern double g_gumpHogMs;
+	extern const char *g_gumpHogName;
+
+	const int N = 8;
+	Common::String lines[N];
+	lines[0] = Common::String::format("sim   %3d fps", _fpsSimRate);
+	lines[1] = Common::String::format("paint %3d fps", _fpsPaintRate);
+	lines[2] = Common::String::format("paint %4.1f ms", _fpsPaintMs);
+	lines[3] = Common::String::format("  map %4.1f ms", mapMs);
+	lines[4] = Common::String::format("  sort %4.1f ms", sortMs);
+	lines[5] = Common::String::format("  blit %4.1f ms", blitMs);
+	lines[6] = Common::String::format("items %5u", items);
+	lines[7] = Common::String::format("hog %s %.1f", g_gumpHogName, g_gumpHogMs);
+
+	const int lh = font->getFontHeight();
+	int boxW = 0;
+	for (int i = 0; i < N; i++)
+		boxW = MAX(boxW, font->getStringWidth(lines[i]));
+
+	const int x = 6, y = 6, pad = 3;
+	uint32 bg = screen->format.ARGBToColor(255, 0, 0, 0);
+	uint32 fg = screen->format.RGBToColor(255, 255, 0);
+	screen->fillRect(Common::Rect(x - pad, y - pad,
+		x + boxW + pad, y + lh * N + pad), bg);
+	for (int i = 0; i < N; i++)
+		font->drawString(screen, lines[i], x, y + lh * i, boxW, fg);
 }
 
 Common::Error Ultima8Engine::changeVideoMode(int width, int height) {
@@ -1077,6 +1163,9 @@ void Ultima8Engine::handleActionDown(KeybindingAction action) {
 		break;
 	case ACTION_HIGHLIGHT_ITEMS:
 		GameMapGump::Set_highlightItems(true);
+		break;
+	case ACTION_TOGGLE_FPS:
+		setFpsDisplay(!_fpsDisplay);
 		break;
 	case ACTION_DEC_SORT_ORDER:
 		if (_gameMapGump)
