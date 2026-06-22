@@ -48,12 +48,31 @@ public:
 	void InitGump(Gump *newparent, bool take_focus = true) override;
 	void run() override;
 
+	// Snap a dropped item to the grid cell under the cursor (or the first free
+	// cell), instead of the free-form pixel position the base container uses.
+	void DropItem(Item *item, int mx, int my) override;
+
 	//! Begin sliding the panel out; it self-closes when fully off screen.
 	void startClose();
 
 protected:
 	//! Screen-anchored slide position instead of item-relative positioning.
 	void GetItemLocation(int32 lerp_factor) override;
+
+	//! Side of a square grid cell, in item-area pixels.
+	static const int CELL = 16;
+
+	//! Number of grid columns that fit in the item area (>= 1).
+	int cols() const;
+	//! If item sits exactly on an in-range cell origin, return its (c,r).
+	bool cellOf(const Item *item, int &c, int &r) const;
+	//! True if no content item (other than `except`) occupies cell (c,r).
+	bool cellFree(int c, int r, const Item *except) const;
+	//! Assign `item` the first free cell, scanning row-major.
+	void placeRowMajor(Item *item);
+	//! Reflow any item not already in a valid, unique cell into a free cell,
+	//! row-major, leaving validly-placed items where they are.
+	void normalizeGrid();
 
 	SlideAnim _slide;
 };
