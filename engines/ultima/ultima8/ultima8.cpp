@@ -133,7 +133,9 @@ Ultima8Engine::Ultima8Engine(OSystem *syst, const Ultima::UltimaGameDescription 
 		_lerpFactor(256), _inBetweenFrame(false), _crusaderTeleporting(false), _moveKeyFrame(0),
 		_highRes(false),
 		_fpsDisplay(false), _fpsWindowStart(0), _fpsPaintFrames(0),
-		_fpsSimFrames(0), _fpsPaintRate(0), _fpsSimRate(0), _fpsPaintMs(0.0) {
+		_fpsSimFrames(0), _fpsPaintRate(0), _fpsSimRate(0), _fpsPaintMs(0.0),
+		_fpsSimMs(0.0), _fpsSimWorstMs(0.0), _fpsWorstProcMs(0.0),
+		_fpsWorstProcName("") {
 	_instance = this;
 }
 
@@ -649,6 +651,17 @@ Common::Error Ultima8Engine::runGame() {
 	while (_isRunning) {
 		_inBetweenFrame = true;  // Will get set false if it's not an _inBetweenFrame
 
+		// Diagnostic: time the sim block (kernel process runs) for this frame so
+		// the overlay can show sim-side hitches, which the paint profiler can't see.
+		extern double g_kernelWorstProcMs;
+		extern const char *g_kernelWorstProcName;
+		uint32 simT0 = 0;
+		if (_fpsDisplay) {
+			simT0 = g_system->getMillis();
+			g_kernelWorstProcMs = 0.0;
+			g_kernelWorstProcName = "";
+		}
+
 		if (!_frameLimit) {
 			for (unsigned int tick = 0; tick < Kernel::TICKS_PER_FRAME; tick++) {
 				_kernel->runProcesses();
@@ -695,6 +708,17 @@ Common::Error Ultima8Engine::runGame() {
 				_lerpFactor = 256;
 		}
 
+		if (_fpsDisplay) {
+			double simMs = (double)(g_system->getMillis() - simT0);
+			_fpsSimMs = _fpsSimMs * 0.9 + simMs * 0.1;
+			if (simMs > _fpsSimWorstMs)
+				_fpsSimWorstMs = simMs;
+			if (g_kernelWorstProcMs > _fpsWorstProcMs) {
+				_fpsWorstProcMs = g_kernelWorstProcMs;
+				_fpsWorstProcName = g_kernelWorstProcName;
+			}
+		}
+
 		// get & handle all events in queue
 		while (_isRunning && pollEvent(event)) {
 			handleEvent(event);
@@ -727,6 +751,10 @@ Common::Error Ultima8Engine::runGame() {
 				_fpsPaintFrames = 0;
 				_fpsSimFrames = 0;
 				_fpsWindowStart = nowMs;
+				// Reset the per-window worst-case hitch trackers.
+				_fpsSimWorstMs = 0.0;
+				_fpsWorstProcMs = 0.0;
+				_fpsWorstProcName = "";
 			}
 		}
 
@@ -840,7 +868,7 @@ void Ultima8Engine::drawFpsOverlay(Graphics::Screen *screen) {
 	extern double g_gumpHogMs;
 	extern const char *g_gumpHogName;
 
-	const int N = 8;
+	const int N = 11;
 	Common::String lines[N];
 	lines[0] = Common::String::format("sim   %3d fps", _fpsSimRate);
 	lines[1] = Common::String::format("paint %3d fps", _fpsPaintRate);
@@ -850,6 +878,9 @@ void Ultima8Engine::drawFpsOverlay(Graphics::Screen *screen) {
 	lines[5] = Common::String::format("  blit %4.1f ms", blitMs);
 	lines[6] = Common::String::format("items %5u", items);
 	lines[7] = Common::String::format("hog %s %.1f", g_gumpHogName, g_gumpHogMs);
+	lines[8] = Common::String::format("sim  %4.1f ms", _fpsSimMs);
+	lines[9] = Common::String::format("simHi %4.0f ms", _fpsSimWorstMs);
+	lines[10] = Common::String::format("proc %s %.0f", _fpsWorstProcName, _fpsWorstProcMs);
 
 	const int lh = font->getFontHeight();
 	int boxW = 0;

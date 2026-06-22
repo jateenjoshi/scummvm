@@ -19,6 +19,7 @@
  *
  */
 
+#include "common/system.h"
 #include "ultima/ultima8/misc/debugger.h"
 #include "ultima/ultima8/kernel/kernel.h"
 #include "ultima/ultima8/kernel/process.h"
@@ -28,6 +29,12 @@
 
 namespace Ultima {
 namespace Ultima8 {
+
+// Diagnostic (FPS overlay): slowest single process->run() since the last reset,
+// and its class. Reset each frame from Ultima8Engine::runGame(); only updated
+// while the overlay is shown (g_gumpProfiling).
+double g_kernelWorstProcMs = 0.0;
+const char *g_kernelWorstProcName = "";
 
 Kernel *Kernel::_kernel = nullptr;
 
@@ -164,7 +171,20 @@ void Kernel::runProcesses() {
 		        (!_paused || (p->_flags & Process::PROC_RUNPAUSED)) &&
 				(_paused || _tickNum % p->getTicksPerRun() == 0)) {
 			_runningProcess = p;
-			p->run();
+			extern bool g_gumpProfiling;
+			if (g_gumpProfiling) {
+				extern double g_kernelWorstProcMs;
+				extern const char *g_kernelWorstProcName;
+				uint32 t0 = g_system->getMillis();
+				p->run();
+				double dt = (double)(g_system->getMillis() - t0);
+				if (dt > g_kernelWorstProcMs) {
+					g_kernelWorstProcMs = dt;
+					g_kernelWorstProcName = p->GetClassType()._className;
+				}
+			} else {
+				p->run();
+			}
 			_runningProcess = nullptr;
 
 			num_run++;

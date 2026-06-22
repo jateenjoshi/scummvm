@@ -113,6 +113,10 @@ private:
 	int _fpsPaintRate;           //!< Last computed painted FPS
 	int _fpsSimRate;             //!< Last computed sim FPS
 	double _fpsPaintMs;          //!< Smoothed cost of one map+gump paint (ms)
+	double _fpsSimMs;            //!< Smoothed cost of the sim block (kernel) per frame
+	double _fpsSimWorstMs;       //!< Worst sim-block cost in the current 1s window
+	double _fpsWorstProcMs;      //!< Worst single process->run() in the window
+	const char *_fpsWorstProcName; //!< Class of that worst process
 
 	bool _highRes;			 //!< Set to true to enable larger screen size
 	bool _frameSkip;         //!< Set to true to enable frame skipping (default false)
