@@ -623,7 +623,24 @@ static uint32 _fastTicksNow() {
 Common::Error Ultima8Engine::runGame() {
 	_isRunning = true;
 
+	// Run the paint loop uncapped: disable vsync so screen->update() doesn't
+	// block on the display refresh. The sim is fixed at 30fps and in-between
+	// frames are interpolated, so a higher paint rate means finer interpolation
+	// and visibly smoother motion. On macOS the window compositor still presents
+	// whole frames at the refresh rate, so there's no tearing; the extra frames
+	// just sharpen interpolation timing.
+	g_system->beginGFXTransaction();
+	g_system->setFeatureState(OSystem::kFeatureVSync, false);
+	g_system->endGFXTransaction();
+
 	int32 next_ticks = _fastTicksNow();  // Next time is right now!
+
+	// Paint-rate cap (vsync is off, so we pace the loop ourselves). 240fps is
+	// 8 paints per 30fps sim frame -- plenty for smooth interpolation -- without
+	// pegging a CPU core. Kept as a double so the sub-millisecond frame budget
+	// accumulates and the average rate stays accurate despite ms-granular sleep.
+	const double paintBudgetMs = 1000.0 / 240.0;
+	double nextPaintMs = g_system->getMillis();
 
 	Common::Event event;
 	while (_isRunning) {
@@ -717,20 +734,16 @@ Common::Error Ultima8Engine::runGame() {
 			return _lastError;
 		}
 
-		// Do a delay.
-		//
-		// When vsync is on, screen->update() already blocks until the next
-		// display refresh, so it paces the loop for us. Adding a fixed 5ms here
-		// pushes each frame's total work past the refresh budget (e.g. 16.6ms at
-		// 60Hz); the frame then misses a refresh and the paint rate collapses to
-		// half the display rate. Since the sim is fixed at _animationRate (30fps)
-		// and in-between frames are interpolated, a higher paint rate means more
-		// interpolated positions per sim tick, i.e. smoother on-screen motion.
-		//
-		// So only sleep when vsync isn't doing the pacing, to avoid spinning the
-		// CPU; with vsync on, let update() be the throttle.
-		if (!g_system->getFeatureState(OSystem::kFeatureVSync))
-			g_system->delayMillis(5);
+		// Cap the paint rate (vsync is off, see top of runGame). Sleep until the
+		// next frame's target time so we don't busy-spin a CPU core. The target
+		// accumulates the fractional budget; if we fall behind (a hitch), resync
+		// to now instead of bursting frames to catch up.
+		nextPaintMs += paintBudgetMs;
+		double paintNow = g_system->getMillis();
+		if (paintNow < nextPaintMs)
+			g_system->delayMillis((uint32)(nextPaintMs - paintNow));
+		else
+			nextPaintMs = paintNow;
 	}
 	return Common::kNoError;
 }
