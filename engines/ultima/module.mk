@@ -507,6 +507,7 @@ MODULE_OBJS += \
 	ultima8/gumps/game_map_gump.o \
 	ultima8/gumps/gump.o \
 	ultima8/gumps/gump_notify_process.o \
+	ultima8/gumps/inventory_grid_gump.o \
 	ultima8/gumps/inverter_gump.o \
 	ultima8/gumps/item_relative_gump.o \
 	ultima8/gumps/keypad_gump.o \
@@ -520,6 +521,7 @@ MODULE_OBJS += \
 	ultima8/gumps/paged_gump.o \
 	ultima8/gumps/paperdoll_gump.o \
 	ultima8/gumps/quit_gump.o \
+	ultima8/gumps/slideout_paperdoll_gump.o \
 	ultima8/gumps/readable_gump.o \
 	ultima8/gumps/resizable_gump.o \
 	ultima8/gumps/scroll_gump.o \

@@ -128,6 +128,7 @@ private:
 	bool _showEditorItems;   //!< If true, paint items with the SI_EDITOR flag
 	bool _showTouching;      //!< If true, highlight items touching Avatar
 	bool _hackMoverEnabled;  //!< If true, any item can be moved
+	bool _diabloInventory;   //!< If true, 'i'/'z' open the Diablo-style slide-out panels
 	int32 _timeOffset;
 	bool _hasCheated;
 	bool _cheatsEnabled;
@@ -206,6 +207,15 @@ public:
 
 	void handleActionDown(KeybindingAction action);
 	void handleActionUp(KeybindingAction action);
+
+	//! Toggle the Diablo-style slide-out inventory grid + character panels.
+	void toggleInventoryPanels();
+	bool isDiabloInventory() const {
+		return _diabloInventory;
+	}
+	void setDiabloInventory(bool flag) {
+		_diabloInventory = flag;
+	}
 
 	void paint();
 

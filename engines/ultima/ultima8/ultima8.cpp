@@ -42,6 +42,8 @@
 #include "ultima/ultima8/gfx/fonts/font_manager.h"
 #include "ultima/ultima8/gfx/render_surface.h"
 #include "ultima/ultima8/gumps/game_map_gump.h"
+#include "ultima/ultima8/gumps/inventory_grid_gump.h"
+#include "ultima/ultima8/gumps/slideout_paperdoll_gump.h"
 #include "ultima/ultima8/gumps/inverter_gump.h"
 #include "ultima/ultima8/gumps/menu_gump.h"
 #include "ultima/ultima8/gumps/message_box_gump.h"
@@ -127,7 +129,7 @@ Ultima8Engine::Ultima8Engine(OSystem *syst, const Ultima::UltimaGameDescription 
 		_frameSkip(false), _frameLimit(true), _interpolate(true), _animationRate(100),
 		_simRateMul(1),
 		_avatarInStasis(false), _cruStasis(false), _showEditorItems(false), _inversion(0),
-		_showTouching(false), _hackMoverEnabled(false), _timeOffset(0),
+		_showTouching(false), _hackMoverEnabled(false), _diabloInventory(true), _timeOffset(0),
 		_hasCheated(false), _cheatsEnabled(false),
 		_fontOverride(false), _fontAntialiasing(false), _audioMixer(0), _inverterGump(nullptr),
 		_lerpFactor(256), _inBetweenFrame(false), _crusaderTeleporting(false), _moveKeyFrame(0),
@@ -1011,6 +1013,39 @@ void Ultima8Engine::handleDelayedEvents() {
 	_mouse->handleDelayedEvents();
 }
 
+void Ultima8Engine::toggleInventoryPanels() {
+	Gump *desktop = getDesktopGump();
+	if (!desktop)
+		return;
+
+	InventoryGridGump *grid =
+		dynamic_cast<InventoryGridGump *>(desktop->FindGump<InventoryGridGump>());
+	SlideoutPaperdollGump *pd =
+		dynamic_cast<SlideoutPaperdollGump *>(desktop->FindGump<SlideoutPaperdollGump>());
+
+	if (grid || pd) {
+		// Already open (or opening): slide both back out. Allowed even in stasis.
+		if (grid)
+			grid->startClose();
+		if (pd)
+			pd->startClose();
+		return;
+	}
+
+	if (isAvatarInStasis())
+		return;
+
+	// Open both via the same usecode "use" path the vanilla 'i'/'z' use; the
+	// branch in Item::openGump builds the slide-out subclasses.
+	MainActor *av = getMainActor();
+	if (!av)
+		return;
+	Item *backpack = getItem(av->getEquip(ShapeInfo::SE_BACKPACK));
+	if (backpack)
+		backpack->callUsecodeEvent_use();
+	av->callUsecodeEvent_use();
+}
+
 void Ultima8Engine::handleActionDown(KeybindingAction action) {
 	if (!isAvatarInStasis() && QuickAvatarMoverProcess::isEnabled()) {
 		QuickAvatarMoverProcess *moverProcess = QuickAvatarMoverProcess::get_instance();
@@ -1066,7 +1101,9 @@ void Ultima8Engine::handleActionDown(KeybindingAction action) {
 		}
 		break;
 	case ACTION_BACKPACK:
-		if (!isAvatarInStasis()) {
+		if (_diabloInventory) {
+			toggleInventoryPanels();
+		} else if (!isAvatarInStasis()) {
 			MainActor *av = getMainActor();
 			Item *backpack = getItem(av->getEquip(ShapeInfo::SE_BACKPACK));
 			if (backpack)
@@ -1099,7 +1136,9 @@ void Ultima8Engine::handleActionDown(KeybindingAction action) {
 		}
 		break;
 	case ACTION_INVENTORY:
-		if (!isAvatarInStasis()) {
+		if (_diabloInventory) {
+			toggleInventoryPanels();
+		} else if (!isAvatarInStasis()) {
 			MainActor *av = getMainActor();
 			av->callUsecodeEvent_use();
 		}

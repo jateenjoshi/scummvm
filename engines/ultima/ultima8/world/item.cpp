@@ -43,6 +43,8 @@
 #include "ultima/ultima8/gumps/ask_gump.h"
 #include "ultima/ultima8/world/actors/actor_bark_notify_process.h"
 #include "ultima/ultima8/gumps/paperdoll_gump.h"
+#include "ultima/ultima8/gumps/inventory_grid_gump.h"
+#include "ultima/ultima8/gumps/slideout_paperdoll_gump.h"
 #include "ultima/ultima8/gumps/game_map_gump.h"
 #include "ultima/ultima8/world/world_point.h"
 #include "ultima/ultima8/world/gravity_process.h"
@@ -1993,7 +1995,19 @@ uint16 Item::openGump(uint32 gumpshape) {
 
 	ContainerGump *cgump;
 
-	if (getObjId() != kMainActorId) {
+	// Diablo-style inventory: the avatar's paperdoll and its backpack open as
+	// slide-out panels instead of the vanilla gumps. Strictly gated so every
+	// other container (barrels, crates, NPCs) is unaffected.
+	const MainActor *av = getMainActor();
+	bool diablo = Ultima8Engine::get_instance()->isDiabloInventory();
+	bool isAvatar = (getObjId() == kMainActorId);
+	bool isAvatarBackpack = (av && _objId == av->getEquip(ShapeInfo::SE_BACKPACK));
+
+	if (diablo && isAvatar) {
+		cgump = new SlideoutPaperdollGump(shapeP, 0, _objId);
+	} else if (diablo && isAvatarBackpack) {
+		cgump = new InventoryGridGump(shapeP, 0, _objId);
+	} else if (!isAvatar) {
 		cgump = new ContainerGump(shapeP, 0, _objId, Gump::FLAG_ITEM_DEPENDENT |
 		                          Gump::FLAG_DRAGGABLE);
 	} else {
