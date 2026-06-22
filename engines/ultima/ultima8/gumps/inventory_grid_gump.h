@@ -48,6 +48,10 @@ public:
 	void InitGump(Gump *newparent, bool take_focus = true) override;
 	void run() override;
 
+	// Draw the custom Diablo-style panel (translucent background + gridlines +
+	// items in cells) instead of the U8 backpack artwork.
+	void PaintThis(RenderSurface *surf, int32 lerp_factor, bool scaled) override;
+
 	// Snap a dropped item to the grid cell under the cursor (or the first free
 	// cell), instead of the free-form pixel position the base container uses.
 	void DropItem(Item *item, int mx, int my) override;
@@ -60,7 +64,7 @@ protected:
 	void GetItemLocation(int32 lerp_factor) override;
 
 	//! Side of a square grid cell, in item-area pixels.
-	static const int CELL = 16;
+	static const int CELL = 20;
 
 	//! Number of grid columns that fit in the item area (>= 1).
 	int cols() const;

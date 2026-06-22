@@ -22,9 +22,16 @@
 #include "ultima/ultima8/gumps/inventory_grid_gump.h"
 
 #include "common/system.h"
+#include "ultima/ultima8/ultima8.h"
 #include "ultima/ultima8/world/container.h"
 #include "ultima/ultima8/world/item.h"
 #include "ultima/ultima8/world/get_object.h"
+#include "ultima/ultima8/kernel/kernel.h"
+#include "ultima/ultima8/games/game_data.h"
+#include "ultima/ultima8/gfx/render_surface.h"
+#include "ultima/ultima8/gfx/shape.h"
+#include "ultima/ultima8/gfx/main_shape_archive.h"
+#include "ultima/ultima8/gfx/texture.h"
 
 namespace Ultima {
 namespace Ultima8 {
@@ -46,8 +53,20 @@ void InventoryGridGump::InitGump(Gump *newparent, bool take_focus) {
 	ContainerGump::InitGump(newparent, take_focus);
 
 	if (_parent) {
+		// Custom Diablo-style panel: ignore the U8 backpack art size and instead
+		// fill ~the right half of the screen. Local origin (0,0) at our top-left.
+		const Common::Rect32 pd = _parent->getDims();
+		const int margin = 4;
+		int panelW = pd.width() * 45 / 100;
+		int panelH = pd.height() - 2 * margin;
+		_dims = Common::Rect32(0, 0, panelW, panelH);
+
+		// Inner grid area, padded inside the panel border.
+		const int pad = 6;
+		_itemArea = Common::Rect32(pad, pad, panelW - pad, panelH - pad);
+
 		int onX, offX, anchorY;
-		computeSlideGeometry(_parent->getDims(), _dims, false /* slide from right */,
+		computeSlideGeometry(pd, _dims, false /* slide from right */,
 		                     onX, offX, anchorY);
 		_slide.config(onX, offX, anchorY);
 		_slide.openNow(g_system->getMillis());
@@ -168,6 +187,59 @@ void InventoryGridGump::GetItemLocation(int32 /*lerp_factor*/) {
 	_iy = 0;
 	_x = _slide.curX(g_system->getMillis());
 	_y = _slide._anchorY;
+}
+
+void InventoryGridGump::PaintThis(RenderSurface *surf, int32 /*lerp_factor*/, bool /*scaled*/) {
+	// Translucent panel background (not the U8 backpack artwork).
+	surf->fillBlended(TEX32_PACK_RGBA(0x14, 0x10, 0x0A, 0xD0),
+	                  Common::Rect32(0, 0, _dims.width(), _dims.height()));
+
+	// Gridlines over the whole cells that fit in the item area.
+	const int n = cols();
+	const int rows = _itemArea.height() / CELL;
+	const int gx0 = _itemArea.left, gy0 = _itemArea.top;
+	const int gx1 = gx0 + n * CELL, gy1 = gy0 + rows * CELL;
+	const uint32 lineCol = TEX32_PACK_RGB(0x6A, 0x5A, 0x3A);
+	for (int c = 0; c <= n; c++)
+		surf->drawLine32(lineCol, gx0 + c * CELL, gy0, gx0 + c * CELL, gy1);
+	for (int r = 0; r <= rows; r++)
+		surf->drawLine32(lineCol, gx0, gy0 + r * CELL, gx1, gy0 + r * CELL);
+
+	// Panel border.
+	const uint32 borderCol = TEX32_PACK_RGB(0x9A, 0x82, 0x55);
+	const int w = _dims.width() - 1, h = _dims.height() - 1;
+	surf->drawLine32(borderCol, 0, 0, w, 0);
+	surf->drawLine32(borderCol, 0, h, w, h);
+	surf->drawLine32(borderCol, 0, 0, 0, h);
+	surf->drawLine32(borderCol, w, 0, w, h);
+
+	// Items, painted at the coords ContainerGump::TraceObjId hit-tests, so
+	// clicks line up with the cells.
+	Container *cont = getContainer(_owner);
+	if (!cont)
+		return;
+	int32 frameNum = Kernel::get_instance()->getFrameNum();
+	bool showEditorItems = Ultima8Engine::get_instance()->isShowEditorItems();
+	for (auto *item : cont->_contents) {
+		item->setupLerp(frameNum);
+		if (!showEditorItems && item->getShapeInfo()->is_editor())
+			continue;
+		int32 itemx, itemy;
+		getItemCoords(item, itemx, itemy);
+		const Shape *s = item->getShapeObject();
+		assert(s);
+		surf->Paint(s, item->getFrame(), itemx, itemy);
+	}
+
+	// Dragging ghost.
+	if (_displayDragging) {
+		int32 itemx = _draggingX + _itemArea.left;
+		int32 itemy = _draggingY + _itemArea.top;
+		Shape *s = GameData::get_instance()->getMainShapes()->getShape(_draggingShape);
+		if (s)
+			surf->PaintInvisible(s, _draggingFrame, itemx, itemy, false,
+			                     (_draggingFlags & Item::FLG_FLIPPED) != 0);
+	}
 }
 
 } // End of namespace Ultima8
