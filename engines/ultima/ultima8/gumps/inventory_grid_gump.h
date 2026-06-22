@@ -52,6 +52,10 @@ public:
 	// items in cells) instead of the U8 backpack artwork.
 	void PaintThis(RenderSurface *surf, int32 lerp_factor, bool scaled) override;
 
+	// Hit-test by grid cell (the whole cell is clickable) rather than by the
+	// item's sprite pixels, so small items in large cells are easy to click/use.
+	uint16 TraceObjId(int32 mx, int32 my) override;
+
 	// Snap a dropped item to the grid cell under the cursor (or the first free
 	// cell), instead of the free-form pixel position the base container uses.
 	void DropItem(Item *item, int mx, int my) override;

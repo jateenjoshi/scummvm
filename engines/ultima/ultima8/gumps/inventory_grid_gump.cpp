@@ -190,6 +190,35 @@ void InventoryGridGump::GetItemLocation(int32 /*lerp_factor*/) {
 	_y = _slide._anchorY;
 }
 
+uint16 InventoryGridGump::TraceObjId(int32 mx, int32 my) {
+	// Child gumps first (matches ContainerGump).
+	uint16 objId = Gump::TraceObjId(mx, my);
+	if (objId && objId != 65535)
+		return objId;
+
+	ParentToGump(mx, my);
+
+	// Map the cursor to a grid cell; the whole cell counts as the item, so a
+	// small sprite in a big cell is still easy to click, use and drag.
+	if (mx >= _itemArea.left && my >= _itemArea.top) {
+		int c = (mx - _itemArea.left) / CELL;
+		int r = (my - _itemArea.top) / CELL;
+		if (c >= 0 && c < cols()) {
+			Container *cont = getContainer(_owner);
+			if (cont) {
+				for (auto *item : cont->_contents) {
+					int ic, ir;
+					if (cellOf(item, ic, ir) && ic == c && ir == r)
+						return item->getObjId();
+				}
+			}
+		}
+	}
+
+	// Empty cell or outside the grid: return self.
+	return getObjId();
+}
+
 void InventoryGridGump::getItemCoords(Item *item, int32 &itemx, int32 &itemy) {
 	// Item gump location is the cell origin (c*CELL, r*CELL). Centre the item's
 	// frame within that cell. Paint anchors the frame's (_xoff,_yoff) hotspot at
