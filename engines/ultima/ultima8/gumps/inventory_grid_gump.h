@@ -63,6 +63,9 @@ protected:
 	//! Screen-anchored slide position instead of item-relative positioning.
 	void GetItemLocation(int32 lerp_factor) override;
 
+	//! Centre the item within its grid cell (paint + hit-test share this).
+	void getItemCoords(Item *item, int32 &itemx, int32 &itemy) override;
+
 	//! Side of a square grid cell, in item-area pixels.
 	static const int CELL = 20;
 

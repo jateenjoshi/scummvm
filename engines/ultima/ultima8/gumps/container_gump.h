@@ -85,7 +85,7 @@ protected:
 
 	virtual Container *getTargetContainer(Item *item, int mx, int my);
 
-	void getItemCoords(Item *item, int32 &itemx, int32 &itemy);
+	virtual void getItemCoords(Item *item, int32 &itemx, int32 &itemy);
 
 	Common::Rect32 _itemArea;
 

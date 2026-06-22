@@ -30,6 +30,7 @@
 #include "ultima/ultima8/games/game_data.h"
 #include "ultima/ultima8/gfx/render_surface.h"
 #include "ultima/ultima8/gfx/shape.h"
+#include "ultima/ultima8/gfx/shape_frame.h"
 #include "ultima/ultima8/gfx/main_shape_archive.h"
 #include "ultima/ultima8/gfx/texture.h"
 
@@ -187,6 +188,28 @@ void InventoryGridGump::GetItemLocation(int32 /*lerp_factor*/) {
 	_iy = 0;
 	_x = _slide.curX(g_system->getMillis());
 	_y = _slide._anchorY;
+}
+
+void InventoryGridGump::getItemCoords(Item *item, int32 &itemx, int32 &itemy) {
+	// Item gump location is the cell origin (c*CELL, r*CELL). Centre the item's
+	// frame within that cell. Paint anchors the frame's (_xoff,_yoff) hotspot at
+	// (itemx,itemy), so the visible top-left is (itemx-_xoff, itemy-_yoff); we
+	// solve for the hotspot that centres the frame. Used by both PaintThis and
+	// the inherited TraceObjId, so clicks stay aligned with the drawing.
+	int32 gx, gy;
+	item->getGumpLocation(gx, gy);
+	const int cellL = _itemArea.left + gx;
+	const int cellT = _itemArea.top + gy;
+
+	const Shape *s = item->getShapeObject();
+	const ShapeFrame *fr = s ? s->getFrame(item->getFrame()) : nullptr;
+	if (fr) {
+		itemx = cellL + (CELL - fr->_width) / 2 + fr->_xoff;
+		itemy = cellT + (CELL - fr->_height) / 2 + fr->_yoff;
+	} else {
+		itemx = cellL;
+		itemy = cellT;
+	}
 }
 
 void InventoryGridGump::PaintThis(RenderSurface *surf, int32 /*lerp_factor*/, bool /*scaled*/) {
