@@ -81,9 +81,13 @@ public:
 	//! pathfind. If true, the found path is returned in path.
 	//! With allowPartial, an unreachable target yields a path to the
 	//! closest reachable point explored instead of failing.
-	//! maxMillis caps how long the search may run.
+	//! maxMillis caps how long the search may run. This runs synchronously
+	//! inside a single kernel tick, so the default must stay within one display
+	//! frame (~16ms at 60Hz) or it stutters the whole game; AI callers (combat,
+	//! loiter, click-to-attack) rely on this default. 10ms matches the
+	//! click-to-move budget, which is known smooth.
 	bool pathfind(Common::Array<PathfindingAction> &path, bool allowPartial = false,
-	              uint32 maxMillis = 350);
+	              uint32 maxMillis = 10);
 
 #ifdef DEBUG_PATHFINDER
 	static ObjId _visualDebugActor;
