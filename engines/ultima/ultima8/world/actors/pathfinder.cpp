@@ -116,7 +116,7 @@ bool PathNodeCmp::operator()(const PathNode *n1, const PathNode *n2) const {
 }
 
 Pathfinder::Pathfinder() : _actor(nullptr), _targetItem(nullptr),
-		_hitMode(false), _expandTime(0), _target(),
+		_hitMode(false), _running(false), _expandTime(0), _target(),
 		_actorXd(0), _actorYd(0), _actorZd(0) {
 	expandednodes = 0;
 	_visited.reserve(1500);
@@ -415,17 +415,34 @@ void Pathfinder::expandNode(PathNode *node) {
 
 	if (_actor->isInCombat())
 		walkanim = Animation::advance;
+	else if (_running)
+		walkanim = Animation::run;
 
 	// try walking in all 8 directions - TODO: should this support 16 dirs?
 	Direction dir = dir_north;
 	for (int i = 0; i < 8; i++) {
 		dir = Direction_OneRight(dir, dirmode_8dirs);
+
+		// Run can't always start from a standstill; fall back to a walk step
+		// for this direction so the path still gets off the ground.
+		Animation::Sequence anim = walkanim;
 		state = node->state;
-		state._lastAnim = walkanim;
+		state._lastAnim = anim;
 		state._direction = dir;
 		state._combat = _actor->isInCombat();
 
-		if (!tracker.init(_actor, walkanim, dir, &state)) continue;
+		if (!tracker.init(_actor, anim, dir, &state)) {
+			if (_running && anim == Animation::run) {
+				anim = Animation::walk;
+				state = node->state;
+				state._lastAnim = anim;
+				state._direction = dir;
+				state._combat = _actor->isInCombat();
+				if (!tracker.init(_actor, anim, dir, &state)) continue;
+			} else {
+				continue;
+			}
+		}
 
 		// determine how far the _actor will travel if the animation runs to completion
 		Point3 max_end;

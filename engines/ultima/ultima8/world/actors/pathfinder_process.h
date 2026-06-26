@@ -35,10 +35,12 @@ class Actor;
 class PathfinderProcess : public Process {
 public:
 	PathfinderProcess();
-	PathfinderProcess(Actor *actor, ObjId item, bool hit = false);
+	PathfinderProcess(Actor *actor, ObjId item, bool hit = false, bool running = false);
 	//! Pathfind to a point. With allowPartial, an unreachable target
-	//! walks to the closest reachable point instead of failing.
-	PathfinderProcess(Actor *actor, const Point3 &target, bool allowPartial = false);
+	//! walks to the closest reachable point instead of failing. With running,
+	//! the path uses the run animation (out of combat) -- 'v' click-to-move.
+	PathfinderProcess(Actor *actor, const Point3 &target, bool allowPartial = false,
+	                  bool running = false);
 	~PathfinderProcess() override;
 
 	ENABLE_RUNTIME_CLASSTYPE()
@@ -62,6 +64,9 @@ protected:
 	// Walk to the closest reachable point when the target is unreachable
 	// (point targets only; transient, not saved).
 	bool _allowPartial;
+	// Plan with the run animation (out of combat). Used by 'v' click-to-move,
+	// including on retarget. Transient, not saved.
+	bool _running;
 
 	Common::Array<PathfindingAction> _path;
 	unsigned int _currentStep;

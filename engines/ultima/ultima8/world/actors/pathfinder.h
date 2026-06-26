@@ -75,6 +75,12 @@ public:
 	void setTarget(const Point3 &pt);
 	void setTarget(Item *item, bool hit = false);
 
+	//! Plan the path using the run animation rather than walk (out of combat).
+	//! Used by 'v' click-to-move so the avatar runs to the clicked spot.
+	void setRunning(bool running) {
+		_running = running;
+	}
+
 	//! try to reach the target by pathfinding
 	bool canReach();
 
@@ -100,6 +106,7 @@ protected:
 	Point3 _target;
 	Item *_targetItem;
 	bool _hitMode;
+	bool _running;
 	int32 _expandTime;
 
 	int32 _actorXd, _actorYd, _actorZd;
