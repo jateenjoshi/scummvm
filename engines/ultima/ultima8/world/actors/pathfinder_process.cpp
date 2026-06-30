@@ -41,12 +41,12 @@ static const uint32 CLICK_PATH_BUDGET_MS = 10;
 
 PathfinderProcess::PathfinderProcess() : Process(),
 		_currentStep(0), _targetItem(0), _hitMode(false),
-		_target(), _allowPartial(false) {
+		_target(), _allowPartial(false), _runMode(false) {
 }
 
-PathfinderProcess::PathfinderProcess(Actor *actor, ObjId itemid, bool hit) :
+PathfinderProcess::PathfinderProcess(Actor *actor, ObjId itemid, bool hit, bool runMode) :
 		_currentStep(0), _targetItem(itemid), _hitMode(hit),
-		_target(), _allowPartial(false) {
+		_target(), _allowPartial(false), _runMode(runMode) {
 	assert(actor);
 	_itemNum = actor->getObjId();
 	_type = PATHFINDER_PROC_TYPE;
@@ -67,6 +67,7 @@ PathfinderProcess::PathfinderProcess(Actor *actor, ObjId itemid, bool hit) :
 	Pathfinder pf;
 	pf.init(actor);
 	pf.setTarget(item, hit);
+	pf.setRunMode(_runMode);
 
 	bool ok = pf.pathfind(_path);
 
@@ -82,9 +83,10 @@ PathfinderProcess::PathfinderProcess(Actor *actor, ObjId itemid, bool hit) :
 	actor->setActorFlag(Actor::ACT_PATHFINDING);
 }
 
-PathfinderProcess::PathfinderProcess(Actor *actor, const Point3 &target, bool allowPartial) :
+PathfinderProcess::PathfinderProcess(Actor *actor, const Point3 &target, bool allowPartial,
+		bool runMode) :
 		_target(target), _targetItem(0), _currentStep(0),
-		_hitMode(false), _allowPartial(allowPartial) {
+		_hitMode(false), _allowPartial(allowPartial), _runMode(runMode) {
 	assert(actor);
 	_itemNum = actor->getObjId();
 	_type = PATHFINDER_PROC_TYPE;
@@ -92,6 +94,7 @@ PathfinderProcess::PathfinderProcess(Actor *actor, const Point3 &target, bool al
 	Pathfinder pf;
 	pf.init(actor);
 	pf.setTarget(_target);
+	pf.setRunMode(_runMode);
 
 	bool ok;
 	if (_allowPartial)
@@ -133,6 +136,7 @@ bool PathfinderProcess::retarget(const Point3 &target) {
 	Pathfinder pf;
 	pf.init(actor);
 	pf.setTarget(target);
+	pf.setRunMode(_runMode);
 
 	Common::Array<PathfindingAction> newPath;
 	if (!pf.pathfind(newPath, true, CLICK_PATH_BUDGET_MS))
@@ -206,6 +210,7 @@ void PathfinderProcess::run() {
 		ok = true;
 		Pathfinder pf;
 		pf.init(actor);
+		pf.setRunMode(_runMode);
 		if (_targetItem) {
 			Item *item = getItem(_targetItem);
 			if (!item)

@@ -507,7 +507,7 @@ void GameMapGump::run() {
 	if (pf) {
 		pf->retarget(coords);
 	} else {
-		kernel->addProcess(new PathfinderProcess(avatar, coords, true));
+		kernel->addProcess(new PathfinderProcess(avatar, coords, true, true));
 	}
 	// Even on pathfind failure, remember the attempted goal so an
 	// unreachable point isn't re-tried every frame.
@@ -592,7 +592,7 @@ Gump *GameMapGump::onMouseDown(int button, int32 mx, int32 my) {
 				// Pathfind to an actor — stops at adjacent tile.
 				kernel->killProcesses(avatar->getObjId(),
 				                      PathfinderProcess::PATHFINDER_PROC_TYPE, true);
-				kernel->addProcess(new PathfinderProcess(avatar, objID, false));
+				kernel->addProcess(new PathfinderProcess(avatar, objID, false, true));
 			} else {
 				// Retarget a live pathfinder where possible so repeated
 				// clicks don't restart the walk cycle mid-step.
@@ -601,7 +601,7 @@ Gump *GameMapGump::onMouseDown(int button, int32 mx, int32 my) {
 				if (pf) {
 					pf->retarget(coords);
 				} else {
-					kernel->addProcess(new PathfinderProcess(avatar, coords, true));
+					kernel->addProcess(new PathfinderProcess(avatar, coords, true, true));
 				}
 			}
 
