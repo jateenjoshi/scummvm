@@ -1205,7 +1205,10 @@ void Actor::receiveHitU8(uint16 other, Direction dir, int damage, uint16 damage_
 		Kernel::get_instance()->addProcess(sp);
 	}
 
-	if (damage > 0 && !hasActorFlags(ACT_IMMORTAL | ACT_INVINCIBLE)) {
+	// CHEAT (temp branch): the avatar is immune to attack damage -- never
+	// lose HP or die in the combat-damage path.
+	if (damage > 0 && _objId != kMainActorId &&
+	        !hasActorFlags(ACT_IMMORTAL | ACT_INVINCIBLE)) {
 		if (damage >= _hitPoints) {
 			// we're dead
 
