@@ -116,7 +116,7 @@ bool PathNodeCmp::operator()(const PathNode *n1, const PathNode *n2) const {
 }
 
 Pathfinder::Pathfinder() : _actor(nullptr), _targetItem(nullptr),
-		_hitMode(false), _expandTime(0), _target(),
+		_hitMode(false), _runMode(false), _expandTime(0), _target(),
 		_actorXd(0), _actorYd(0), _actorZd(0) {
 	expandednodes = 0;
 	_visited.reserve(1500);
@@ -415,6 +415,8 @@ void Pathfinder::expandNode(PathNode *node) {
 
 	if (_actor->isInCombat())
 		walkanim = Animation::advance;
+	else if (_runMode)
+		walkanim = Animation::run;
 
 	// try walking in all 8 directions - TODO: should this support 16 dirs?
 	Direction dir = dir_north;
