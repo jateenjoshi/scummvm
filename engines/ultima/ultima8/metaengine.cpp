@@ -40,9 +40,12 @@ struct KeybindingRecord {
 };
 
 static const KeybindingRecord COMMON_KEYS[] = {
-	{ ACTION_QUICKSAVE, "QUICKSAVE", _s("Quick save"), "F1", nullptr },
-	{ ACTION_SAVE, "SAVE", _s("Save game"), "F5", nullptr },
-	{ ACTION_LOAD, "LOAD", _s("Load game"), "F7", nullptr },
+	// NB: U8 dedicates F1-F12 to spell hotkeys, so quick save / save / load have
+	// no default key here and are bound per-game below (Crusader keeps F1/F5/F7;
+	// in U8 they live on the in-game menu and remain user-rebindable).
+	{ ACTION_QUICKSAVE, "QUICKSAVE", _s("Quick save"), nullptr, nullptr },
+	{ ACTION_SAVE, "SAVE", _s("Save game"), nullptr, nullptr },
+	{ ACTION_LOAD, "LOAD", _s("Load game"), nullptr, nullptr },
 	{ ACTION_COMBAT, "COMBAT", _s("Draw weapon / Combat"), "c", "JOY_X" },
 	{ ACTION_MENU, "MENU", _s("Game menu"), "ESCAPE", "JOY_Y" },
 	{ ACTION_TURN_LEFT, "TURN_LEFT", _s("Turn left"), "LEFT", "KP4" },
@@ -72,11 +75,27 @@ static const KeybindingRecord U8_KEYS[] = {
 	{ ACTION_JUMP, "JUMP", _s("Jump (fake both-button-click)"), "SPACE", nullptr },
 	{ ACTION_MOVE_STEP, "MOVE_STEP", _s("Careful step"), "LCTRL", "JOY_LEFT_TRIGGER" },
 	{ ACTION_CLICK_TO_MOVE, "CLICK_TO_MOVE", _s("Click-to-move (hold)"), "v", nullptr },
+	{ ACTION_SPELL_GALLERY, "SPELL_GALLERY", _s("Open Necromancy spell gallery"), "n", nullptr },
+	{ ACTION_SPELL_F1, "SPELL_F1", _s("Spell hotkey F1"), "F1", nullptr },
+	{ ACTION_SPELL_F2, "SPELL_F2", _s("Spell hotkey F2"), "F2", nullptr },
+	{ ACTION_SPELL_F3, "SPELL_F3", _s("Spell hotkey F3"), "F3", nullptr },
+	{ ACTION_SPELL_F4, "SPELL_F4", _s("Spell hotkey F4"), "F4", nullptr },
+	{ ACTION_SPELL_F5, "SPELL_F5", _s("Spell hotkey F5"), "F5", nullptr },
+	{ ACTION_SPELL_F6, "SPELL_F6", _s("Spell hotkey F6"), "F6", nullptr },
+	{ ACTION_SPELL_F7, "SPELL_F7", _s("Spell hotkey F7"), "F7", nullptr },
+	{ ACTION_SPELL_F8, "SPELL_F8", _s("Spell hotkey F8"), "F8", nullptr },
+	{ ACTION_SPELL_F9, "SPELL_F9", _s("Spell hotkey F9"), "F9", nullptr },
+	{ ACTION_SPELL_F10, "SPELL_F10", _s("Spell hotkey F10"), "F10", nullptr },
+	{ ACTION_SPELL_F11, "SPELL_F11", _s("Spell hotkey F11"), "F11", nullptr },
+	{ ACTION_SPELL_F12, "SPELL_F12", _s("Spell hotkey F12"), "F12", nullptr },
 
 	{ ACTION_NONE, nullptr, nullptr, nullptr, nullptr }
 };
 
 static const KeybindingRecord CRUSADER_KEYS[] = {
+	{ ACTION_QUICKSAVE, "QUICKSAVE", _s("Quick save"), "F1", nullptr },
+	{ ACTION_SAVE, "SAVE", _s("Save game"), "F5", nullptr },
+	{ ACTION_LOAD, "LOAD", _s("Load game"), "F7", nullptr },
 	{ ACTION_NEXT_WEAPON, "NEXT_WEAPON", _s("Cycle through weapon inventory"), "w", "KP_MULTIPLY" },
 	{ ACTION_NEXT_INVENTORY, "NEXT_INVENTORY", _s("Cycle through item inventory"), "i", "KP_MINUS" },
 	{ ACTION_USE_INVENTORY, "USE_INVENTORY", _s("Use inventory item"), "u", "KP_PERIOD" },

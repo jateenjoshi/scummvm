@@ -163,6 +163,13 @@ void UCMachine::execProcess(UCProcess *p) {
 			  Kernel::get_instance()->getTickNum(), p->_pid, p->_itemNum, p->_type, p->_classId, p->_ip);
 	}
 
+	// Necromancy "learned" detection: the shared spell-effect classes run their
+	// entry routine when a spell is cast (by reagents or the cheat menu), so a
+	// process entering one of those (class, offset) points means that spell was
+	// constructed. Gated to the two effect classes to stay off the hot path.
+	if (GAME_IS_U8 && (p->_classId == 0x586 || p->_classId == 0x585))
+		Ultima8Engine::get_instance()->onNecroEffectRun(p->_classId, (uint16)p->_ip);
+
 	bool cede = false;
 	bool error = false;
 	bool go_until_cede = false;

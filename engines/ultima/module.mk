@@ -522,6 +522,7 @@ MODULE_OBJS += \
 	ultima8/gumps/paperdoll_gump.o \
 	ultima8/gumps/quit_gump.o \
 	ultima8/gumps/slideout_paperdoll_gump.o \
+	ultima8/gumps/spell_gallery_gump.o \
 	ultima8/gumps/readable_gump.o \
 	ultima8/gumps/resizable_gump.o \
 	ultima8/gumps/scroll_gump.o \
@@ -548,6 +549,7 @@ MODULE_OBJS += \
 	ultima8/misc/util.o \
 	ultima8/usecode/bit_set.o \
 	ultima8/usecode/byte_set.o \
+	ultima8/usecode/necro_spells.o \
 	ultima8/usecode/uc_list.o \
 	ultima8/usecode/uc_machine.o \
 	ultima8/usecode/uc_process.o \

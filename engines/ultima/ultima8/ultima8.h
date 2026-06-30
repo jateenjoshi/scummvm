@@ -132,6 +132,23 @@ private:
 	int32 _timeOffset;
 	bool _hasCheated;
 	bool _cheatsEnabled;
+
+	// Necromancy free-cast driver: replays the avatar's "look" cheat-menu
+	// (Spell Book -> Earth -> <spell>) to cast a spell with no reagents. Driven
+	// per-frame from the main loop via tickNecroCast().
+	Common::String _necroCastName;  //!< target spell name while a cast is in flight
+	int _necroCastStep;             //!< 0..2 = nav, 3 = post-cast menu cleanup
+	int _necroCastIdle;             //!< frames seen with no menu (cleanup timeout)
+	uint16 _necroCastLastAsk;       //!< objId of the AskGump we last acted on
+	bool _necroCasting;             //!< a cast is in progress
+	bool _necroSavedCheats;         //!< cheat-mode value to restore when done
+
+	//! Bitmask of Necromancy spells the avatar has "learned" (constructed at
+	//! least once), indexed by g_necroSpells[]. Persisted with the save game.
+	uint32 _learnedNecro;
+	//! F1..F12 -> Necromancy spell index assignment (-1 = unassigned). Persisted.
+	int8 _necroHotkeys[12];
+
 	unsigned int _inversion;
 	bool _crusaderTeleporting; //!< Flag used by the usecode to know if Crusader is currently teleporting
 	uint32 _moveKeyFrame; //!< An imperfect way for the Crusader usecode to stop remote camera viewing.
@@ -400,6 +417,32 @@ public:
 	}
 	void makeCheater() {
 		_hasCheated = true;
+	}
+	//! Free-cast a Necromancy spell by name (no reagents) by replaying the
+	//! avatar's cheat-menu spell book. Returns true if the cast was started.
+	bool castNecroSpell(const Common::String &spellName);
+	//! Per-frame driver for an in-flight castNecroSpell(); no-op when idle.
+	void tickNecroCast();
+
+	//! Necromancy spell-book state (indexed by g_necroSpells[]).
+	bool isNecroSpellLearned(int idx) const {
+		return idx >= 0 && idx < 32 && (_learnedNecro & (1u << idx)) != 0;
+	}
+	void markNecroSpellLearned(int idx) {
+		if (idx >= 0 && idx < 32) _learnedNecro |= (1u << idx);
+	}
+	//! Called from the usecode machine when a spell effect routine begins, to
+	//! record that its spell has been constructed/cast.
+	void onNecroEffectRun(uint16 ucClass, uint16 offset);
+	//! Scan the avatar's inventory for constructed Necromancy spell foci
+	//! (shape 746, frame == spell index) and mark those spells learned.
+	void scanNecroFoci();
+	//! F-key (0..11 for F1..F12) <-> Necromancy spell index (-1 = none).
+	void assignNecroHotkey(int fkey, int spellIdx) {
+		if (fkey >= 0 && fkey < 12) _necroHotkeys[fkey] = (int8)spellIdx;
+	}
+	int necroHotkeySpell(int fkey) const {
+		return (fkey >= 0 && fkey < 12) ? _necroHotkeys[fkey] : -1;
 	}
 	bool isInterpolationEnabled() const {
 		return _interpolate;

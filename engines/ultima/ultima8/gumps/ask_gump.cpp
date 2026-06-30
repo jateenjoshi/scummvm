@@ -100,6 +100,30 @@ void AskGump::ChildNotify(Gump *child, uint32 message) {
 	}
 }
 
+bool AskGump::hasAnswerContaining(const Common::String &needle) const {
+	for (unsigned int i = 0; i < _answers->getSize(); ++i) {
+		Common::String a = UCMachine::get_instance()->getString(_answers->getStringIndex(i));
+		if (a.contains(needle))
+			return true;
+	}
+	return false;
+}
+
+bool AskGump::selectAnswerContaining(const Common::String &needle) {
+	for (unsigned int i = 0; i < _answers->getSize(); ++i) {
+		Common::String a = UCMachine::get_instance()->getString(_answers->getStringIndex(i));
+		if (a.contains(needle)) {
+			// Same effect as a click on this answer (see ChildNotify).
+			uint16 s = _answers->getStringIndex(i);
+			_processResult = s;
+			_answers->removeString(s, true);
+			Close();
+			return true;
+		}
+	}
+	return false;
+}
+
 void AskGump::saveData(Common::WriteStream *ws) {
 	ItemRelativeGump::saveData(ws);
 

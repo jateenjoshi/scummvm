@@ -48,6 +48,13 @@ public:
 
 	void        ChildNotify(Gump *child, uint32 message) override;
 
+	//! True if any answer's text contains `needle`.
+	bool hasAnswerContaining(const Common::String &needle) const;
+	//! Programmatically pick the first answer whose text contains `needle`
+	//! (as if the player clicked it), resolving the waiting usecode. Returns
+	//! true if an answer matched. Used to replay the cheat-menu spell book.
+	bool selectAnswerContaining(const Common::String &needle);
+
 	bool loadData(Common::ReadStream *rs, uint32 version);
 	void saveData(Common::WriteStream *ws) override;
 };

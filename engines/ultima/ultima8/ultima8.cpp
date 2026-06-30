@@ -85,6 +85,13 @@
 #include "ultima/ultima8/world/destroy_item_process.h"
 #include "ultima/ultima8/world/egg_hatcher_process.h"
 #include "ultima/ultima8/world/get_object.h"
+#include "ultima/ultima8/gumps/ask_gump.h"
+#include "ultima/ultima8/usecode/necro_spells.h"
+#include "ultima/ultima8/gumps/spell_gallery_gump.h"
+#include "ultima/ultima8/world/container.h"
+#include "ultima/ultima8/world/loop_script.h"
+#include "ultima/ultima8/usecode/uc_list.h"
+#include "ultima/ultima8/world/actors/main_actor.h"
 #include "ultima/ultima8/world/item_selection_process.h"
 #include "ultima/ultima8/world/snap_process.h"
 #include "ultima/ultima8/world/split_item_process.h"
@@ -131,12 +138,16 @@ Ultima8Engine::Ultima8Engine(OSystem *syst, const Ultima::UltimaGameDescription 
 		_avatarInStasis(false), _cruStasis(false), _showEditorItems(false), _inversion(0),
 		_showTouching(false), _hackMoverEnabled(false), _diabloInventory(true), _timeOffset(0),
 		_hasCheated(false), _cheatsEnabled(false),
+		_necroCastStep(0), _necroCastIdle(0), _necroCastLastAsk(0),
+		_necroCasting(false), _necroSavedCheats(false), _learnedNecro(0),
 		_fontOverride(false), _fontAntialiasing(false), _audioMixer(0), _inverterGump(nullptr),
 		_lerpFactor(256), _inBetweenFrame(false), _crusaderTeleporting(false), _moveKeyFrame(0),
 		_highRes(false),
 		_fpsDisplay(false), _fpsWindowStart(0), _fpsPaintFrames(0),
 		_fpsSimFrames(0), _fpsPaintRate(0), _fpsSimRate(0), _fpsPaintMs(0.0) {
 	_instance = this;
+	for (int i = 0; i < 12; ++i)
+		_necroHotkeys[i] = -1;
 }
 
 Ultima8Engine::~Ultima8Engine() {
@@ -625,6 +636,117 @@ static uint32 _fastTicksNow() {
 	return g_system->getMillis() * 3;
 }
 
+void Ultima8Engine::onNecroEffectRun(uint16 ucClass, uint16 offset) {
+	int idx = necroSpellForEffect(ucClass, offset);
+	if (idx >= 0 && !isNecroSpellLearned(idx)) {
+		markNecroSpellLearned(idx);
+		debugC(kDebugObject, "Necromancy spell learned (cast): %s", g_necroSpells[idx]._name);
+	}
+}
+
+void Ultima8Engine::scanNecroFoci() {
+	MainActor *av = getMainActor();
+	if (!av)
+		return;
+	// Constructing a Necromancy spell with reagents yields a focus item of
+	// shape 746 whose frame is the spell's spell-book index. Possessing one
+	// means the spell has been constructed, so mark it learned (the bit is
+	// sticky and persisted, so it stays learned after the focus is used up).
+	UCList itemlist(2);
+	LOOPSCRIPT(script, LS_SHAPE_EQUAL(746));
+	av->containerSearch(&itemlist, script, sizeof(script), true);
+	for (uint32 i = 0; i < itemlist.getSize(); ++i) {
+		Item *it = getItem(itemlist.getuint16(i));
+		if (!it)
+			continue;
+		uint32 frame = it->getFrame();
+		if ((int)frame < g_numNecroSpells && !isNecroSpellLearned(frame)) {
+			markNecroSpellLearned(frame);
+			debugC(kDebugObject, "Necromancy spell learned (focus): %s", g_necroSpells[frame]._name);
+		}
+	}
+}
+
+bool Ultima8Engine::castNecroSpell(const Common::String &spellName) {
+	if (_necroCasting || spellName.empty())
+		return false;
+	if (isAvatarInStasis())
+		return false;
+	MainActor *av = getMainActor();
+	if (!av)
+		return false;
+
+	// The cheat-menu spell book only appears when cheat mode is on; enable it
+	// for the duration of the cast and restore the prior value when finished.
+	_necroSavedCheats = areCheatsEnabled();
+	setCheatMode(true);
+
+	_necroCasting = true;
+	_necroCastStep = 0;
+	_necroCastIdle = 0;
+	_necroCastLastAsk = 0;
+	_necroCastName = spellName;
+
+	// Left-clicking the avatar fires its "look" usecode, which (with cheats on)
+	// opens the cheat menu we navigate: Spell Book -> Earth -> <spell>.
+	av->callUsecodeEvent_look();
+	return true;
+}
+
+void Ultima8Engine::tickNecroCast() {
+	if (!_necroCasting)
+		return;
+
+	Gump *desktop = getDesktopGump();
+	AskGump *ask = desktop ? dynamic_cast<AskGump *>(desktop->FindGump<AskGump>()) : nullptr;
+
+	if (!ask) {
+		// No menu yet (still opening) or it has closed. During cleanup, a few
+		// idle frames with no menu means the spell book has fully closed (or a
+		// target cursor is up for a targeted spell) -- we're done.
+		if (_necroCastStep >= 3 && ++_necroCastIdle > 30) {
+			setCheatMode(_necroSavedCheats);
+			_necroCasting = false;
+		}
+		return;
+	}
+	if (ask->getObjId() == _necroCastLastAsk)
+		return; // already acted on this menu this open; wait for the next one
+	_necroCastIdle = 0;
+
+	// Content-driven navigation: pick whichever answer moves toward the target,
+	// based on what menu is actually showing. This is robust to a stray menu
+	// left over from a previous cast (the cheat spell book loops after casting).
+	// _necroCastStep < 3 = still heading to the spell; 3 = cast done, backing out.
+	Common::String needle;
+	bool firing = false;
+	if (_necroCastStep < 3) {
+		if (ask->hasAnswerContaining("Spell Book"))
+			needle = "Spell Book";
+		else if (ask->hasAnswerContaining("Earth"))
+			needle = "Earth";
+		else if (ask->hasAnswerContaining(_necroCastName)) {
+			needle = _necroCastName;
+			firing = true; // selecting the spell casts it
+		} else {
+			needle = "Done"; // unexpected menu -- back out
+		}
+	} else {
+		needle = "Done"; // post-cast cleanup: exit the looping spell book
+	}
+
+	if (ask->selectAnswerContaining(needle)) {
+		_necroCastLastAsk = ask->getObjId();
+		if (firing)
+			_necroCastStep = 3;
+	} else {
+		// Couldn't find the expected option: dismiss this menu and stop.
+		ask->Close();
+		setCheatMode(_necroSavedCheats);
+		_necroCasting = false;
+	}
+}
+
 Common::Error Ultima8Engine::runGame() {
 	_isRunning = true;
 
@@ -702,6 +824,8 @@ Common::Error Ultima8Engine::runGame() {
 			handleEvent(event);
 		}
 		handleDelayedEvents();
+
+		tickNecroCast();   // drive any in-flight necromancy free-cast
 
 		// Update the mouse
 		_mouse->update();
@@ -1302,6 +1426,38 @@ void Ultima8Engine::handleActionDown(KeybindingAction action) {
 			QuickAvatarMoverProcess::toggleClipping();
 		}
 		break;
+
+	case ACTION_SPELL_GALLERY: {
+		Gump *desktop = getDesktopGump();
+		Gump *g = desktop ? desktop->FindGump<SpellGalleryGump>() : nullptr;
+		if (g) {
+			g->Close();
+		} else if (!isAvatarInStasis()) {
+			SpellGalleryGump *sg = new SpellGalleryGump();
+			sg->InitGump(0);
+		}
+		break;
+	}
+
+	case ACTION_SPELL_F1: case ACTION_SPELL_F2: case ACTION_SPELL_F3:
+	case ACTION_SPELL_F4: case ACTION_SPELL_F5: case ACTION_SPELL_F6:
+	case ACTION_SPELL_F7: case ACTION_SPELL_F8: case ACTION_SPELL_F9:
+	case ACTION_SPELL_F10: case ACTION_SPELL_F11: case ACTION_SPELL_F12: {
+		int fkey = action - ACTION_SPELL_F1;
+		Gump *desktop = getDesktopGump();
+		SpellGalleryGump *gallery = desktop ?
+			dynamic_cast<SpellGalleryGump *>(desktop->FindGump<SpellGalleryGump>()) : nullptr;
+		if (gallery && gallery->selectedSpell() >= 0) {
+			// Gallery open with a spell selected: (re)assign this hotkey.
+			assignNecroHotkey(fkey, gallery->selectedSpell());
+		} else {
+			// Otherwise cast the spell bound to this hotkey, if any.
+			int spell = necroHotkeySpell(fkey);
+			if (spell >= 0 && spell < g_numNecroSpells && isNecroSpellLearned(spell))
+				castNecroSpell(g_necroSpells[spell]._name);
+		}
+		break;
+	}
 	default:
 		break;
 	}
@@ -1912,6 +2068,11 @@ void Ultima8Engine::save(Common::WriteStream *ws) {
 
 	uint8 c = (_hasCheated ? 1 : 0);
 	ws->writeByte(c);
+
+	// Necromancy spell book (learned set + F-key assignments). Save version >= 7.
+	ws->writeUint32LE(_learnedNecro);
+	for (int i = 0; i < 12; ++i)
+		ws->writeByte((uint8)_necroHotkeys[i]);
 }
 
 bool Ultima8Engine::load(Common::ReadStream *rs, uint32 version) {
@@ -1939,6 +2100,14 @@ bool Ultima8Engine::load(Common::ReadStream *rs, uint32 version) {
 	_saveCount = rs->readUint32LE();
 
 	_hasCheated = (rs->readByte() != 0);
+
+	// Necromancy spell book -- only present in save version >= 7. Older saves
+	// keep the constructor defaults (nothing learned, no hotkeys).
+	if (version >= 7) {
+		_learnedNecro = rs->readUint32LE();
+		for (int i = 0; i < 12; ++i)
+			_necroHotkeys[i] = (int8)rs->readByte();
+	}
 
 	// Integrity checks
 	if (!_avatarMoverProcess) {
