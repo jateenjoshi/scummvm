@@ -56,6 +56,11 @@ public:
 	// item's sprite pixels, so small items in large cells are easy to click/use.
 	uint16 TraceObjId(int32 mx, int32 my) override;
 
+	// The whole panel rectangle is solid and captures the mouse, so clicks don't
+	// fall through to the world behind it (the base class hit-tests the sparse
+	// backpack sprite, letting clicks over its gaps pass through).
+	bool PointOnGump(int mx, int my) override;
+
 	// Snap a dropped item to the grid cell under the cursor (or the first free
 	// cell), instead of the free-form pixel position the base container uses.
 	void DropItem(Item *item, int mx, int my) override;

@@ -1013,24 +1013,29 @@ void Ultima8Engine::handleDelayedEvents() {
 	_mouse->handleDelayedEvents();
 }
 
-void Ultima8Engine::toggleInventoryPanels() {
+bool Ultima8Engine::closeInventoryPanels() {
 	Gump *desktop = getDesktopGump();
 	if (!desktop)
-		return;
+		return false;
 
 	InventoryGridGump *grid =
 		dynamic_cast<InventoryGridGump *>(desktop->FindGump<InventoryGridGump>());
 	SlideoutPaperdollGump *pd =
 		dynamic_cast<SlideoutPaperdollGump *>(desktop->FindGump<SlideoutPaperdollGump>());
 
-	if (grid || pd) {
-		// Already open (or opening): slide both back out. Allowed even in stasis.
-		if (grid)
-			grid->startClose();
-		if (pd)
-			pd->startClose();
+	// Slide both back out (each self-closes when fully off screen). Allowed even
+	// in stasis. Returns whether anything was open.
+	if (grid)
+		grid->startClose();
+	if (pd)
+		pd->startClose();
+	return grid || pd;
+}
+
+void Ultima8Engine::toggleInventoryPanels() {
+	// If either panel is open, close both.
+	if (closeInventoryPanels())
 		return;
-	}
 
 	if (isAvatarInStasis())
 		return;

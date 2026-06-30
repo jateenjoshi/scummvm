@@ -80,6 +80,17 @@ void InventoryGridGump::startClose() {
 	_slide.closeNow(g_system->getMillis());
 }
 
+bool InventoryGridGump::PointOnGump(int mx, int my) {
+	// Our custom panel fills the whole _dims rectangle (translucent background +
+	// gridlines), unlike the base ContainerGump which hit-tests against the
+	// sparse backpack-art sprite. Without this override, clicks over the
+	// transparent parts of that old sprite fall through to the world behind the
+	// panel -- so double-clicking an item there double-clicks the world instead.
+	int32 gx = mx, gy = my;
+	ParentToGump(gx, gy);
+	return _dims.contains(gx, gy);
+}
+
 void InventoryGridGump::run() {
 	// Finish closing once fully slid off screen.
 	if (_slide._closing && _slide.finished(g_system->getMillis())) {

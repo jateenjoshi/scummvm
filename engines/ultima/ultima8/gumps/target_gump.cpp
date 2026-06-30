@@ -58,6 +58,12 @@ void TargetGump::InitGump(Gump *newparent, bool take_focus) {
 
 	Mouse *mouse = Mouse::get_instance();
 	mouse->pushMouseCursor(Mouse::MOUSE_TARGET);
+
+	// NB: intentionally leave the Diablo-style inventory panels open. The target
+	// click is resolved by tracing the whole desktop (see onMouseUp), which
+	// includes the inventory grid -- so items *inside* the bag/inventory (e.g.
+	// using a key to unlock a bag of reagents) stay targetable. World targets in
+	// the area the panel doesn't cover remain clickable as well.
 }
 
 void TargetGump::Close(bool no_del) {

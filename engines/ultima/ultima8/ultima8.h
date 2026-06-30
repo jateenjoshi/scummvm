@@ -210,6 +210,9 @@ public:
 
 	//! Toggle the Diablo-style slide-out inventory grid + character panels.
 	void toggleInventoryPanels();
+	//! Slide both panels closed if open (e.g. when a targeting cursor engages so
+	//! the world is clickable). Returns true if anything was open.
+	bool closeInventoryPanels();
 	bool isDiabloInventory() const {
 		return _diabloInventory;
 	}
