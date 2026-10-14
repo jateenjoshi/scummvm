@@ -42,6 +42,7 @@
 #include "ultima/ultima8/world/actors/npc_dat.h"
 #include "ultima/ultima8/world/fire_type_table.h"
 #include "ultima/ultima8/world/map_glob.h"
+#include "ultima/ultima8/gfx/inbetween_frames.h"
 
 namespace Ultima {
 namespace Ultima8 {
@@ -66,6 +67,8 @@ GameData::~GameData() {
 
 	delete _mainShapes;
 	_mainShapes = nullptr;
+
+	InbetweenFrames::clear();
 
 	delete _mainUsecode;
 	_mainUsecode = nullptr;
@@ -286,6 +289,12 @@ void GameData::loadU8Data() {
 	_weaponOverlay = new WpnOvlayDat();
 	_weaponOverlay->load(overlayflex);
 	delete overlayflex;
+
+	// Optional generated in-between animation frames (not part of the
+	// original game data; see InbetweenFrames). Looked up on the game path.
+	Common::File ibf;
+	if (ibf.open("u8inbetween.dat") && !InbetweenFrames::load(ibf))
+		warning("Ignoring invalid u8inbetween.dat");
 
 	// Load _globs
 	auto *gds = new Common::File();

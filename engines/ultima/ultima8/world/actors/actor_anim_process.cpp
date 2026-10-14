@@ -146,6 +146,27 @@ bool ActorAnimProcess::init() {
 }
 
 
+bool ActorAnimProcess::getInbetweenState(uint32 &cur, uint32 &next, bool &flipped,
+                                         int &step, int &steps) const {
+	if (!_tracker || _firstFrame || _animAborted || !_interpolate || is_terminated())
+		return false;
+
+	bool nextFlipped;
+	if (!_tracker->getNextShapeFrame(next, nextFlipped))
+		return false;
+
+	flipped = _tracker->isFlipped();
+	if (nextFlipped != flipped)
+		return false;
+
+	cur = _tracker->getFrame();
+	// Each frame is held for EffectiveFrameRepeat+1 runs; _repeatCounter is
+	// the run we just did (0 = the run that switched to this frame).
+	steps = _tracker->getAnimAction()->getEffectiveFrameRepeat() + 1;
+	step = _repeatCounter;
+	return step < steps;
+}
+
 void ActorAnimProcess::run() {
 	if (_firstFrame) {
 		bool ret = init();

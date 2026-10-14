@@ -150,6 +150,9 @@ protected:
 	// read-only by PaintThis). Transient — not saved.
 	RenderSnapshot _snapshot;
 
+	//! Fill ri's in-between-frame fields from the actor's animation state.
+	void setupInbetween(const Item *item, RenderItemSnapshot &ri);
+
 	// Render profiling (diagnostic), smoothed per paint.
 	double _profSortMs;
 	double _profBlitMs;

@@ -55,6 +55,14 @@ public:
 		return _action;
 	}
 
+	//! Where this animation is between two frames, for drawing generated
+	//! in-between frames. On success: the shape frame being shown (cur), the
+	//! one the next step will show (next), whether both are mirrored, and how
+	//! far through the current frame's hold we are as step/steps, measured at
+	//! the start of the paint interval that follows this sim frame.
+	bool getInbetweenState(uint32 &cur, uint32 &next, bool &flipped,
+	                       int &step, int &steps) const;
+
 	bool loadData(Common::ReadStream *rs, uint32 version);
 	void saveData(Common::WriteStream *ws) override;
 

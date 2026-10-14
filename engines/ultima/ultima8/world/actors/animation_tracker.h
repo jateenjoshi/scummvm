@@ -80,6 +80,15 @@ public:
 		return _shapeFrame;
 	}
 
+	//! is the current (shape)frame drawn mirrored
+	bool isFlipped() const {
+		return _flipped;
+	}
+
+	//! get the shape frame the next step() will show, without stepping.
+	//! Returns false before the first step or past the end of the action.
+	bool getNextShapeFrame(uint32 &frame, bool &flipped) const;
+
 	//! get the current AnimAction
 	const AnimAction *getAnimAction() const {
 		return _animAction;

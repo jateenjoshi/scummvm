@@ -34,6 +34,10 @@ class ShapeFrame {
 public:
 
 	ShapeFrame(const RawShapeFrame *rawframe);
+	//! Build a frame from uncompressed 8-bit pixels (w*h, row-major), where
+	//! keycolor marks transparent pixels.
+	ShapeFrame(int16 width, int16 height, int16 xoff, int16 yoff,
+	           const uint8 *pixels, uint8 keycolor);
 	~ShapeFrame();
 
 	int16 &_width;

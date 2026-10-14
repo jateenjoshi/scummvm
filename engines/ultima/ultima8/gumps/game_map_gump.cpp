@@ -31,6 +31,8 @@
 #include "ultima/ultima8/world/actors/main_actor.h"
 #include "ultima/ultima8/world/actors/actor.h"
 #include "ultima/ultima8/gfx/texture.h"
+#include "ultima/ultima8/gfx/inbetween_frames.h"
+#include "ultima/ultima8/world/actors/actor_anim_process.h"
 #include "ultima/ultima8/world/item_factory.h"
 #include "ultima/ultima8/world/item_sorter.h"
 #include "ultima/ultima8/world/camera_process.h"
@@ -118,6 +120,7 @@ void GameMapGump::buildRenderSnapshot() {
 
 	uint32 gametick = Kernel::get_instance()->getFrameNum();
 	bool showEditorItems = Ultima8Engine::get_instance()->isShowEditorItems();
+	const bool inbetweens = InbetweenFrames::isEnabled();
 
 	// Gather every drawable item in the fast area into the snapshot. This is
 	// the same loop PaintThis used to run inline, except it records the lerp
@@ -162,6 +165,10 @@ void GameMapGump::buildRenderSnapshot() {
 				ri._extFlags = extFlags;
 				ri._lPrev = item->getLerpPrevPos();
 				ri._lNext = item->getLerpNextPos();
+				ri._ibBase = 0;
+				ri._ibPhase0 = ri._ibPhase1 = 0;
+				if (inbetweens && InbetweenFrames::hasShape(ri._shape))
+					setupInbetween(item, ri);
 				_snapshot._items.push_back(ri);
 			}
 		}
@@ -178,6 +185,44 @@ void GameMapGump::buildRenderSnapshot() {
 
 	_snapshot._frameNum = gametick;
 	_snapshot._valid = true;
+}
+
+// Record which generated in-between frames the renderer may substitute for
+// this actor's current frame, and the animation phase range the coming paint
+// interval covers. Positions lag one sim frame behind (paint lerps from the
+// previous to the current position), and the anim process moves the actor
+// (repeat+1)/steps of the way through the current frame's movement on run
+// `step`, so over this interval the sprite should sweep step/steps ->
+// (step+1)/steps of the way toward the next frame -- in lockstep with motion.
+void GameMapGump::setupInbetween(const Item *item, RenderItemSnapshot &ri) {
+	const Actor *actor = dynamic_cast<const Actor *>(item);
+	if (!actor)
+		return;
+
+	// The weapon overlay is matched to real frames only.
+	if (ri._objId == kMainActorId && actor->isInCombat())
+		return;
+
+	const ActorAnimProcess *anim = dynamic_cast<const ActorAnimProcess *>(
+		Kernel::get_instance()->findProcess(ri._objId, ActorAnimProcess::ACTOR_ANIM_PROC_TYPE));
+	if (!anim)
+		return;
+
+	uint32 cur, next;
+	bool flipped;
+	int step, steps;
+	if (!anim->getInbetweenState(cur, next, flipped, step, steps))
+		return;
+	if (cur != ri._frame || flipped != ((ri._flags & Item::FLG_FLIPPED) != 0))
+		return;
+
+	const uint32 base = InbetweenFrames::findPair(ri._shape, cur, next);
+	if (!base)
+		return;
+
+	ri._ibBase = base;
+	ri._ibPhase0 = static_cast<uint16>(step * RenderItemSnapshot::PHASE_ONE / steps);
+	ri._ibPhase1 = static_cast<uint16>((step + 1) * RenderItemSnapshot::PHASE_ONE / steps);
 }
 
 // Linear interpolation matching Item::doLerp, so positions are bit-identical
@@ -218,7 +263,20 @@ void GameMapGump::PaintThis(RenderSurface *surf, int32 lerp_factor, bool scaled)
 		Point3 p(lerp32(ri._lPrev.x, ri._lNext.x, lerp_factor),
 		         lerp32(ri._lPrev.y, ri._lNext.y, lerp_factor),
 		         lerp32(ri._lPrev.z, ri._lNext.z, lerp_factor));
-		_displayList->AddItem(p, ri._shape, ri._frame, ri._flags, ri._extFlags, ri._objId);
+		uint32 frame = ri._frame;
+		if (ri._ibBase) {
+			// Animation phase at this paint -> in-between index k (0 = the
+			// real frame). Clamp so the last instant of a hold shows the last
+			// in-between rather than jumping to the next real frame early.
+			const uint32 phase = lerp32(ri._ibPhase0, ri._ibPhase1, lerp_factor);
+			const uint32 n = InbetweenFrames::getSteps();
+			uint32 k = phase * n / RenderItemSnapshot::PHASE_ONE;
+			if (k >= n)
+				k = n - 1;
+			if (k > 0)
+				frame = ri._ibBase + k - 1;
+		}
+		_displayList->AddItem(p, ri._shape, frame, ri._flags, ri._extFlags, ri._objId);
 	}
 
 	// Dragging overlay.

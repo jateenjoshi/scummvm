@@ -43,6 +43,14 @@ ShapeFrame::ShapeFrame(const RawShapeFrame *rawframe) :
 	}
 }
 
+ShapeFrame::ShapeFrame(int16 width, int16 height, int16 xoff, int16 yoff,
+                       const uint8 *pixels, uint8 keycolor) :
+		_width(_surface.w), _height(_surface.h),
+		_xoff(xoff), _yoff(yoff), _keycolor(keycolor) {
+	_surface.create(width, height, Graphics::PixelFormat::createFormatCLUT8());
+	memcpy(_surface.getPixels(), pixels, width * height);
+}
+
 ShapeFrame::~ShapeFrame() {
 	_surface.free();
 }

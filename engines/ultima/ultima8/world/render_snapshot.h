@@ -42,6 +42,16 @@ struct RenderItemSnapshot {
 	uint32 _extFlags;
 	Point3 _lPrev;   // world-space position at start of the lerp
 	Point3 _lNext;   // world-space position at end of the lerp
+
+	// Generated in-between frames (InbetweenFrames). _ibBase is the frame id
+	// of the first in-between from _frame to the animation's next frame (0 =
+	// none); the paint-time lerp factor sweeps the animation phase from
+	// _ibPhase0 to _ibPhase1 (fractions of one source frame, 0..PHASE_ONE),
+	// which selects which in-between, if any, replaces _frame.
+	static const uint32 PHASE_ONE = 4096;
+	uint32 _ibBase;
+	uint16 _ibPhase0;
+	uint16 _ibPhase1;
 };
 
 //! An immutable (by convention) snapshot of everything the game-map renderer

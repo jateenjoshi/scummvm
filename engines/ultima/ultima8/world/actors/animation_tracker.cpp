@@ -126,6 +126,20 @@ unsigned int AnimationTracker::getNextFrame(unsigned int frame) const {
 	return frame;
 }
 
+bool AnimationTracker::getNextShapeFrame(uint32 &frame, bool &flipped) const {
+	if (!_animAction || _firstFrame || _done)
+		return false;
+
+	const unsigned int next = getNextFrame(_currentFrame);
+	if (next >= _animAction->getSize())
+		return false;
+
+	const AnimFrame &f = _animAction->getFrame(_dir, next);
+	frame = f._frame;
+	flipped = (GAME_IS_U8 && f.is_flipped()) || (!GAME_IS_U8 && f.is_cruflipped());
+	return true;
+}
+
 bool AnimationTracker::stepFrom(const Point3 &pt) {
 	_curr = pt;
 

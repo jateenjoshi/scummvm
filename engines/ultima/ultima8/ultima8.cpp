@@ -20,6 +20,7 @@
  */
 
 #include "ultima/ultima8/ultima8.h"
+#include "ultima/ultima8/gfx/inbetween_frames.h"
 
 #include "common/file.h"
 #include "common/rational.h"
@@ -603,6 +604,7 @@ Common::Error Ultima8Engine::startupGame() {
 	ConfMan.registerDefault("frameLimit", true);
 	// Position interpolation looks nice on U8, but causes Crusader to look janky.
 	ConfMan.registerDefault("interpolate", _gameInfo->_type == GameInfo::GAME_U8);
+	ConfMan.registerDefault("inbetweens", true);
 	ConfMan.registerDefault("cheat", false);
 	// Run the U8 simulation at 60fps instead of the original fixed 30fps.
 	// On by default; set to false to restore the original 30fps behavior.
@@ -966,8 +968,10 @@ void Ultima8Engine::drawFpsOverlay(Graphics::Screen *screen) {
 	extern double g_gumpHogMs;
 	extern const char *g_gumpHogName;
 
-	const int N = 8;
+	const int N = 9;
 	Common::String lines[N];
+	lines[8] = Common::String::format("inbetween %s", !InbetweenFrames::isLoaded() ? "no data"
+		: InbetweenFrames::isEnabled() ? "on (o)" : "off (o)");
 	lines[0] = Common::String::format("sim   %3d fps", _fpsSimRate);
 	lines[1] = Common::String::format("paint %3d fps", _fpsPaintRate);
 	lines[2] = Common::String::format("paint %4.1f ms", _fpsPaintMs);
@@ -1381,6 +1385,10 @@ void Ultima8Engine::handleActionDown(KeybindingAction action) {
 		break;
 	case ACTION_TOGGLE_FPS:
 		setFpsDisplay(!_fpsDisplay);
+		break;
+	case ACTION_TOGGLE_INBETWEENS:
+		InbetweenFrames::setEnabled(!InbetweenFrames::isSwitchedOn());
+		ConfMan.setBool("inbetweens", InbetweenFrames::isSwitchedOn());
 		break;
 	case ACTION_CLICK_TO_MOVE:
 		GameMapGump::Set_clickToMove(true);
@@ -1808,6 +1816,7 @@ void Ultima8Engine::applyGameSettings() {
 	_frameSkip = ConfMan.getBool("frameSkip");
 	_frameLimit = ConfMan.getBool("frameLimit");
 	_interpolate = ConfMan.getBool("interpolate");
+	InbetweenFrames::setEnabled(ConfMan.getBool("inbetweens"));
 	_cheatsEnabled = ConfMan.getBool("cheat");
 
 	// Sim-rate multiplier (U8 only). Doubling it runs the simulation at 60fps:
