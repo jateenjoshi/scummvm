@@ -764,13 +764,6 @@ Common::Error Ultima8Engine::runGame() {
 
 	int32 next_ticks = _fastTicksNow();  // Next time is right now!
 
-	// Paint-rate cap (vsync is off, so we pace the loop ourselves). 240fps is
-	// 8 paints per 30fps sim frame -- plenty for smooth interpolation -- without
-	// pegging a CPU core. Kept as a double so the sub-millisecond frame budget
-	// accumulates and the average rate stays accurate despite ms-granular sleep.
-	const double paintBudgetMs = 1000.0 / 240.0;
-	double nextPaintMs = g_system->getMillis();
-
 	Common::Event event;
 	while (_isRunning) {
 		_inBetweenFrame = true;  // Will get set false if it's not an _inBetweenFrame
@@ -865,16 +858,10 @@ Common::Error Ultima8Engine::runGame() {
 			return _lastError;
 		}
 
-		// Cap the paint rate (vsync is off, see top of runGame). Sleep until the
-		// next frame's target time so we don't busy-spin a CPU core. The target
-		// accumulates the fractional budget; if we fall behind (a hitch), resync
-		// to now instead of bursting frames to catch up.
-		nextPaintMs += paintBudgetMs;
-		double paintNow = g_system->getMillis();
-		if (paintNow < nextPaintMs)
-			g_system->delayMillis((uint32)(nextPaintMs - paintNow));
-		else
-			nextPaintMs = paintNow;
+		// No frame delay: vsync is disabled (see top of runGame) and we want the
+		// loop to paint as fast as it can for the smoothest interpolation. Note
+		// this keeps one CPU core busy; cap it with a small delayMillis() here if
+		// battery/heat matters more than maximum paint rate.
 	}
 	return Common::kNoError;
 }
