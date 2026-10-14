@@ -126,7 +126,7 @@ unsigned int AnimationTracker::getNextFrame(unsigned int frame) const {
 	return frame;
 }
 
-bool AnimationTracker::getNextShapeFrame(uint32 &frame, bool &flipped) const {
+bool AnimationTracker::getNextShapeFrame(uint32 &frame, bool &flipped, uint32 *animIndex) const {
 	if (!_animAction || _firstFrame || _done)
 		return false;
 
@@ -137,6 +137,8 @@ bool AnimationTracker::getNextShapeFrame(uint32 &frame, bool &flipped) const {
 	const AnimFrame &f = _animAction->getFrame(_dir, next);
 	frame = f._frame;
 	flipped = (GAME_IS_U8 && f.is_flipped()) || (!GAME_IS_U8 && f.is_cruflipped());
+	if (animIndex)
+		*animIndex = next;
 	return true;
 }
 

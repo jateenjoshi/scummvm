@@ -87,7 +87,8 @@ public:
 
 	//! get the shape frame the next step() will show, without stepping.
 	//! Returns false before the first step or past the end of the action.
-	bool getNextShapeFrame(uint32 &frame, bool &flipped) const;
+	//! animIndex (optional) receives the next frame's index in the action.
+	bool getNextShapeFrame(uint32 &frame, bool &flipped, uint32 *animIndex = nullptr) const;
 
 	//! get the current AnimAction
 	const AnimAction *getAnimAction() const {

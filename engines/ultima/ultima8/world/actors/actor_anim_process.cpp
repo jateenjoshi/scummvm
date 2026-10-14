@@ -147,12 +147,12 @@ bool ActorAnimProcess::init() {
 
 
 bool ActorAnimProcess::getInbetweenState(uint32 &cur, uint32 &next, bool &flipped,
-                                         int &step, int &steps) const {
+                                         int &step, int &steps, uint32 &nextAnimIndex) const {
 	if (!_tracker || _firstFrame || _animAborted || !_interpolate || is_terminated())
 		return false;
 
 	bool nextFlipped;
-	if (!_tracker->getNextShapeFrame(next, nextFlipped))
+	if (!_tracker->getNextShapeFrame(next, nextFlipped, &nextAnimIndex))
 		return false;
 
 	flipped = _tracker->isFlipped();

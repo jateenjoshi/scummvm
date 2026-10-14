@@ -52,6 +52,7 @@ struct RenderItemSnapshot {
 	uint32 _ibBase;
 	uint16 _ibPhase0;
 	uint16 _ibPhase1;
+	uint16 _ibNextAnim;   // next frame's index in the action (weapon overlay)
 };
 
 //! An immutable (by convention) snapshot of everything the game-map renderer

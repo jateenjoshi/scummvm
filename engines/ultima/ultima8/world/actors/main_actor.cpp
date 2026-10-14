@@ -642,7 +642,7 @@ void MainActor::accumulateInt(int n) {
 	}
 }
 
-void MainActor::getWeaponOverlay(const WeaponOverlayFrame *&frame, uint32 &shape) {
+void MainActor::getWeaponOverlay(const WeaponOverlayFrame *&frame, uint32 &shape, int animFrame) {
 	shape = 0;
 	frame = 0;
 
@@ -669,7 +669,7 @@ void MainActor::getWeaponOverlay(const WeaponOverlayFrame *&frame, uint32 &shape
 
 	const WpnOvlayDat *wpnovlay = GameData::get_instance()->getWeaponOverlay();
 	frame = wpnovlay->getOverlayFrame(action, weaponinfo->_overlayType,
-	                                  _direction, _animFrame);
+	                                  _direction, animFrame >= 0 ? animFrame : _animFrame);
 
 	if (frame == nullptr)
 		shape = 0;

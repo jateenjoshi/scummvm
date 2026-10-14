@@ -49,7 +49,8 @@ static const uint32 HOVER_OUTLINE_COLOR = TEX32_PACK_RGBA(0x00, 0xFF, 0x00, 0xC0
 ItemSorter::ItemSorter(int capacity) :
 	_shapes(nullptr), _clipWindow(0, 0, 0, 0), _items(nullptr), _itemsTail(nullptr),
 	_itemsUnused(nullptr), _painted(nullptr), _camSx(0), _camSy(0),
-	_sortLimit(0), _sortLimitChanged(false) {
+	_sortLimit(0), _sortLimitChanged(false),
+	_avatarIbK(0), _avatarIbN(0), _avatarIbNextAnim(0) {
 	int i = capacity;
 	while (i--) {
 		SortItem *next = _itemsUnused;
@@ -79,6 +80,7 @@ void ItemSorter::BeginDisplayList(const Common::Rect32 &clipWindow, const Point3
 
 	// Set the clip window, and reset the item list
 	_clipWindow = clipWindow;
+	_avatarIbK = 0;
 
 	if (_itemsTail) {
 		_itemsTail->_next = _itemsUnused;
@@ -522,9 +524,22 @@ bool ItemSorter::PaintSortItem(RenderSurface *surf, SortItem *si, bool showFootp
 			av->getWeaponOverlay(wo_frame, wo_shapenum);
 			if (wo_frame) {
 				const Shape *wo_shape = GameData::get_instance()->getMainShapes()->getShape(wo_shapenum);
-				surf->Paint(wo_shape, wo_frame->_frame,
-							si->_sxBot + wo_frame->_xOff,
-							si->_syBot + wo_frame->_yOff, false);
+				uint32 wframe = wo_frame->_frame;
+				int32 wx = wo_frame->_xOff, wy = wo_frame->_yOff;
+				// Body drawn as an in-between: slide the weapon toward its
+				// position on the next anim frame, and switch to that frame's
+				// weapon sprite halfway.
+				const WeaponOverlayFrame *wo_next = nullptr;
+				uint32 wo_nextshape = 0;
+				if (_avatarIbK > 0)
+					av->getWeaponOverlay(wo_next, wo_nextshape, _avatarIbNextAnim);
+				if (wo_next && wo_nextshape == wo_shapenum) {
+					wx += (wo_next->_xOff - wx) * (int32)_avatarIbK / (int32)_avatarIbN;
+					wy += (wo_next->_yOff - wy) * (int32)_avatarIbK / (int32)_avatarIbN;
+					if (_avatarIbK * 2 >= _avatarIbN)
+						wframe = wo_next->_frame;
+				}
+				surf->Paint(wo_shape, wframe, si->_sxBot + wx, si->_syBot + wy, false);
 			}
 		}
 	}

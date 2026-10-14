@@ -43,6 +43,7 @@
 #include "ultima/ultima8/world/fire_type_table.h"
 #include "ultima/ultima8/world/map_glob.h"
 #include "ultima/ultima8/gfx/inbetween_frames.h"
+#include "common/compression/deflate.h"
 
 namespace Ultima {
 namespace Ultima8 {
@@ -291,10 +292,17 @@ void GameData::loadU8Data() {
 	delete overlayflex;
 
 	// Optional generated in-between animation frames (not part of the
-	// original game data; see InbetweenFrames). Looked up on the game path.
-	Common::File ibf;
-	if (ibf.open("u8inbetween.dat") && !InbetweenFrames::load(ibf))
-		warning("Ignoring invalid u8inbetween.dat");
+	// original game data; see InbetweenFrames). Looked up on the game path;
+	// may be gzip-compressed.
+	auto *ibf = new Common::File();
+	if (ibf->open("u8inbetween.dat")) {
+		Common::SeekableReadStream *ibs = Common::wrapCompressedReadStream(ibf);
+		if (!ibs || !InbetweenFrames::load(*ibs))
+			warning("Ignoring invalid u8inbetween.dat");
+		delete ibs;
+	} else {
+		delete ibf;
+	}
 
 	// Load _globs
 	auto *gds = new Common::File();

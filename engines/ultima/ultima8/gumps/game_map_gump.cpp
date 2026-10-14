@@ -199,10 +199,6 @@ void GameMapGump::setupInbetween(const Item *item, RenderItemSnapshot &ri) {
 	if (!actor)
 		return;
 
-	// The weapon overlay is matched to real frames only.
-	if (ri._objId == kMainActorId && actor->isInCombat())
-		return;
-
 	const ActorAnimProcess *anim = dynamic_cast<const ActorAnimProcess *>(
 		Kernel::get_instance()->findProcess(ri._objId, ActorAnimProcess::ACTOR_ANIM_PROC_TYPE));
 	if (!anim)
@@ -211,7 +207,8 @@ void GameMapGump::setupInbetween(const Item *item, RenderItemSnapshot &ri) {
 	uint32 cur, next;
 	bool flipped;
 	int step, steps;
-	if (!anim->getInbetweenState(cur, next, flipped, step, steps))
+	uint32 nextAnim;
+	if (!anim->getInbetweenState(cur, next, flipped, step, steps, nextAnim))
 		return;
 	if (cur != ri._frame || flipped != ((ri._flags & Item::FLG_FLIPPED) != 0))
 		return;
@@ -223,6 +220,7 @@ void GameMapGump::setupInbetween(const Item *item, RenderItemSnapshot &ri) {
 	ri._ibBase = base;
 	ri._ibPhase0 = static_cast<uint16>(step * RenderItemSnapshot::PHASE_ONE / steps);
 	ri._ibPhase1 = static_cast<uint16>((step + 1) * RenderItemSnapshot::PHASE_ONE / steps);
+	ri._ibNextAnim = static_cast<uint16>(nextAnim);
 }
 
 // Linear interpolation matching Item::doLerp, so positions are bit-identical
@@ -273,8 +271,11 @@ void GameMapGump::PaintThis(RenderSurface *surf, int32 lerp_factor, bool scaled)
 			uint32 k = phase * n / RenderItemSnapshot::PHASE_ONE;
 			if (k >= n)
 				k = n - 1;
-			if (k > 0)
+			if (k > 0) {
 				frame = ri._ibBase + k - 1;
+				if (ri._objId == kMainActorId)
+					_displayList->SetAvatarInbetween(k, n, ri._ibNextAnim);
+			}
 		}
 		_displayList->AddItem(p, ri._shape, frame, ri._flags, ri._extFlags, ri._objId);
 	}

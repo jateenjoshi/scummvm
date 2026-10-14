@@ -46,6 +46,10 @@ class ItemSorter {
 	int32       _sortLimit;
 	bool        _sortLimitChanged;
 
+	// Avatar drawn with a generated in-between frame k of n toward its next
+	// anim frame (_avatarIbK = 0: real frame); the weapon overlay follows.
+	uint32      _avatarIbK, _avatarIbN, _avatarIbNextAnim;
+
 public:
 	ItemSorter(int capacity);
 	~ItemSorter();
@@ -59,6 +63,14 @@ public:
 
 	void AddItem(const Point3 &pt, uint32 shape_num, uint32 frame_num, uint32 item_flags, uint32 ext_flags, uint16 item_num = 0);
 	void AddItem(const Item *);                   // Add an Item. SetupLerp() MUST have been called
+
+	// The Avatar was added with in-between frame k of n toward anim frame
+	// nextAnim (reset by BeginDisplayList).
+	void SetAvatarInbetween(uint32 k, uint32 n, uint32 nextAnim) {
+		_avatarIbK = k;
+		_avatarIbN = n;
+		_avatarIbNextAnim = nextAnim;
+	}
 
 	// Finishes the display list and Paints
 	void PaintDisplayList(RenderSurface *surf, bool item_highlight = false, bool showFootpads = false, int gridlines = 0);

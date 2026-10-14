@@ -182,7 +182,9 @@ public:
 	INTRINSIC(I_switchMap);
 	INTRINSIC(I_removeItemCru);
 
-	void getWeaponOverlay(const WeaponOverlayFrame *&frame, uint32 &shape);
+	//! animFrame >= 0 looks up that frame of the current action instead of
+	//! the current one (used to blend toward the next frame).
+	void getWeaponOverlay(const WeaponOverlayFrame *&frame, uint32 &shape, int animFrame = -1);
 
 
 protected:
