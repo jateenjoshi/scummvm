@@ -469,6 +469,7 @@ MODULE_OBJS += \
 	ultima8/gfx/shape_archive.o \
 	ultima8/gfx/shape_frame.o \
 	ultima8/gfx/inbetween_frames.o \
+	ultima8/gfx/sprite_overrides.o \
 	ultima8/gfx/shape_info.o \
 	ultima8/gfx/skf_player.o \
 	ultima8/gfx/type_flags.o \

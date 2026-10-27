@@ -24,6 +24,7 @@
 #include "ultima/ultima8/gfx/shape.h"
 #include "ultima/ultima8/gfx/shape_frame.h"
 #include "ultima/ultima8/gfx/inbetween_frames.h"
+#include "ultima/ultima8/gfx/sprite_overrides.h"
 #include "ultima/ultima8/games/game_data.h"
 #include "ultima/ultima8/gfx/raw_shape_frame.h"
 #include "ultima/ultima8/convert/u8/convert_shape_u8.h"
@@ -277,8 +278,14 @@ void Shape::getTotalDimensions(int32 &w, int32 &h, int32 &x, int32 &y) const {
 }
 
 const ShapeFrame *Shape::getFrame(unsigned int frame) const {
-	if (frame < _frames.size())
+	if (frame < _frames.size()) {
+		if (_flexId == GameData::MAINSHAPES && SpriteOverrides::hasShape(_shapeNum)) {
+			const ShapeFrame *f = SpriteOverrides::getFrame(_shapeNum, frame);
+			if (f)
+				return f;
+		}
 		return _frames[frame];
+	}
 	if (frame >= InbetweenFrames::FRAME_BASE && _flexId == GameData::MAINSHAPES)
 		return InbetweenFrames::getFrame(_shapeNum, frame);
 	return nullptr;

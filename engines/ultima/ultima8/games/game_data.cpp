@@ -43,6 +43,7 @@
 #include "ultima/ultima8/world/fire_type_table.h"
 #include "ultima/ultima8/world/map_glob.h"
 #include "ultima/ultima8/gfx/inbetween_frames.h"
+#include "ultima/ultima8/gfx/sprite_overrides.h"
 #include "common/compression/deflate.h"
 
 namespace Ultima {
@@ -70,6 +71,7 @@ GameData::~GameData() {
 	_mainShapes = nullptr;
 
 	InbetweenFrames::clear();
+	SpriteOverrides::clear();
 
 	delete _mainUsecode;
 	_mainUsecode = nullptr;
@@ -302,6 +304,19 @@ void GameData::loadU8Data() {
 		delete ibs;
 	} else {
 		delete ibf;
+	}
+
+	// Optional replacement art for individual frames (not part of the original
+	// game data; see SpriteOverrides). Looked up on the game path; may be
+	// gzip-compressed.
+	auto *sof = new Common::File();
+	if (sof->open("u8sprites.dat")) {
+		Common::SeekableReadStream *sos = Common::wrapCompressedReadStream(sof);
+		if (!sos || !SpriteOverrides::load(*sos))
+			warning("Ignoring invalid u8sprites.dat");
+		delete sos;
+	} else {
+		delete sof;
 	}
 
 	// Load _globs
