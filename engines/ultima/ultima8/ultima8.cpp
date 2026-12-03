@@ -33,6 +33,9 @@
 #include "ultima/ultima8/world/actors/actor.h"
 #include "ultima/ultima8/world/actors/actor_anim_process.h"
 #include "ultima/ultima8/world/actors/animation.h"
+#include "ultima/ultima8/world/actors/monster_info.h"
+#include "ultima/ultima8/gfx/shape_info.h"
+#include "ultima/ultima8/world/get_object.h"
 #include "common/rational.h"
 #include "common/translation.h"
 #include "graphics/fontman.h"
@@ -800,6 +803,31 @@ Common::Error Ultima8Engine::runGame() {
 			const uint32 now = g_system->getMillis();
 			if (!capStart)
 				capStart = now + 1500;          // let the loaded save settle first
+			if (now >= capStart && getenv("U8_DUMP_ACTORS")) {
+				// one-off dump of every NPC's hit points and their possible references
+				for (uint16 id = 1; id < 256; id++) {
+					const Actor *a = getActor(id);
+					if (!a)
+						continue;
+					const ShapeInfo *si = a->getShapeInfo();
+					const MonsterInfo *mi = si ? si->_monsterInfo : nullptr;
+					debug("ACTOR %u shape %u hp %d str %d 2str %u dead %d monster %d-%d", id, a->getShape(), a->getHP(),
+					      a->getStr(), a->getMaxHP(), a->isDead() ? 1 : 0, mi ? mi->_minHp : -1, mi ? mi->_maxHp : -1);
+				}
+				_isRunning = false;
+			}
+			if (now >= capStart && !_captureOn && getenv("U8_BARS_TEST")) {
+				// health-bar test: halve every NPC's hit points (this run only) and show
+				// bars for damaged NPCs regardless of alignment
+				GameMapGump::_barsTest = true;
+				for (uint16 id = 2; id < 256; id++) {
+					Actor *a = getActor(id);
+					if (a && !a->isDead() && a->getHP() > 1) {
+						a->getFullHP();
+						a->setHP(a->getHP() * (id % 2 ? 1 : 2) / 3);
+					}
+				}
+			}
 			if (now >= capStart) {
 				if (!_captureOn)
 					_captureHome = av->getLocation();   // where the save put him

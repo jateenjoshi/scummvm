@@ -29,6 +29,9 @@
 #include "ultima/ultima8/world/world.h"
 #include "ultima/ultima8/world/current_map.h"
 #include "ultima/ultima8/world/actors/main_actor.h"
+#include "ultima/ultima8/gfx/shape.h"
+#include "ultima/ultima8/gfx/shape_frame.h"
+#include "ultima/ultima8/world/get_object.h"
 #include "ultima/ultima8/world/actors/actor.h"
 #include "ultima/ultima8/gfx/texture.h"
 #include "ultima/ultima8/gfx/inbetween_frames.h"
@@ -314,6 +317,50 @@ void GameMapGump::PaintThis(RenderSurface *surf, int32 lerp_factor, bool scaled)
 	updateHoverActor();
 	if (_hoverActorId)
 		_displayList->PaintHoverHighlight(surf, _hoverActorId, hoverOutlineColor(_hoverActorId));
+
+	paintHealthBars(surf, lerp_factor);
+}
+
+bool GameMapGump::_barsTest = false;
+
+bool GameMapGump::isHostileToAvatar(const Actor *npc) const {
+	const MainActor *avatar = getMainActor();
+	return npc && avatar && (npc->getEnemyAlignment() & avatar->getAlignment());
+}
+
+// Diablo-style health bars: over every hostile NPC that has taken damage, and
+// over whichever NPC is under the cursor. Drawn a few pixels above the top of
+// the actor's current sprite, following its interpolated position.
+void GameMapGump::paintHealthBars(RenderSurface *surf, int32 lerp_factor) {
+	const int W = 24, H = 3;
+	for (const auto &ri : _snapshot._items) {
+		const Actor *a = getActor(ri._objId);
+		if (!a || ri._objId == kMainActorId || a->isDead() || a->hasFlags(Item::FLG_INVISIBLE))
+			continue;
+		const bool hostile = isHostileToAvatar(a);
+		const uint16 full = a->getFullHP();
+		const int hp = a->getHP();
+		if (ri._objId != _hoverActorId && !((hostile || _barsTest) && hp < full))
+			continue;
+		int32 gx, gy;
+		if (!GetLocationOfItem(ri._objId, gx, gy, lerp_factor))
+			continue;
+		// above the head: the top of the visible sprite, so the bar never covers the
+		// face - but no more than 12px above the collision box, so a raised weapon
+		// (which extends the sprite) doesn't send the bar floating off
+		const int boxTop = gy - a->getWorldBox()._zd;
+		const Shape *shape = a->getShapeObject();
+		const ShapeFrame *frame = shape ? shape->getFrame(a->getFrame()) : nullptr;
+		const int spriteTop = frame ? gy - frame->_yoff : boxTop;
+		const int top = MIN(spriteTop, boxTop) < boxTop - 12 ? boxTop - 12 : MIN(spriteTop, boxTop);
+		const int x0 = gx - W / 2, y0 = top - H - 3;
+		int filled = full ? (CLIP<int>(hp, 0, full) * W + full - 1) / full : 0;
+		surf->fill32(TEX32_PACK_RGB(0x10, 0x08, 0x08), Common::Rect32(x0 - 1, y0 - 1, x0 + W + 1, y0 + H + 1));
+		surf->fill32(TEX32_PACK_RGB(0x40, 0x10, 0x10), Common::Rect32(x0, y0, x0 + W, y0 + H));
+		if (filled > 0)
+			surf->fill32(hostile ? TEX32_PACK_RGB(0xD0, 0x18, 0x18) : TEX32_PACK_RGB(0x20, 0xB0, 0x30),
+			             Common::Rect32(x0, y0, x0 + filled, y0 + H));
+	}
 }
 
 // Trace a click, and return ObjId

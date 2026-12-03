@@ -105,6 +105,14 @@ uint16 Actor::getMaxHP() const {
 	return static_cast<uint16>(2 * getStr());
 }
 
+uint16 Actor::getFullHP() const {
+	if (getObjId() == kMainActorId)
+		return getMaxHP();
+	if (_fullHP < _hitPoints)
+		_fullHP = _hitPoints;
+	return _fullHP ? _fullHP : 1;
+}
+
 bool Actor::loadMonsterStats() {
 	if (GAME_IS_CRUSADER)
 		return loadMonsterStatsCru();
@@ -144,6 +152,7 @@ bool Actor::loadMonsterStatsU8() {
 	else
 		hp = rs.getRandomNumberRng(mi->_minHp, mi->_maxHp);
 	setHP(hp);
+	_fullHP = hp;                 // a freshly spawned monster is at full health
 
 	uint16 dex;
 	if (mi->_maxDex <= mi->_minDex)
@@ -2263,6 +2272,14 @@ uint32 Actor::I_setHp(const uint8 *args, unsigned int /*argsize*/) {
 	if (!actor) return 0;
 
 	actor->setHP(hp);
+	// Scripts set up a newly created actor (e.g. a summoned demon) while it is
+	// still ethereal - not yet placed in the world - so a value set then is its
+	// starting health, not damage: count it as full for the health bar.
+	const bool fresh = actor->hasFlags(FLG_ETHEREAL);
+	if (fresh)
+		actor->resetFullHP(hp);
+	debug(1, "I_setHp: actor %u shape %u hp %u%s", actor->getObjId(), actor->getShape(), hp,
+	      fresh ? " (new actor: full health)" : "");
 	return 0;
 }
 

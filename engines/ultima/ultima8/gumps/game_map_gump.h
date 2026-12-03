@@ -32,6 +32,7 @@ namespace Ultima8 {
 
 class ItemSorter;
 class CameraProcess;
+class Actor;
 
 /**
  * The  gump which holds all the game map elements (floor, avatar, objects, etc)
@@ -170,6 +171,12 @@ protected:
 	//! Outline colour for the hovered actor: green if friendly to the avatar,
 	//! red if hostile. Evaluated from live alignment, so it flips immediately.
 	uint32 hoverOutlineColor(uint16 actorId) const;
+	bool isHostileToAvatar(const Actor *npc) const;
+	void paintHealthBars(RenderSurface *surf, int32 lerp_factor);
+public:
+	//! Diagnostic (capture mode U8_BARS_TEST): bars for damaged NPCs of any alignment.
+	static bool _barsTest;
+private:
 
 	static bool _highlightItems;
 	static bool _clickToMove;

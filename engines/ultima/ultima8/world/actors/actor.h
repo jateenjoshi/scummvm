@@ -64,6 +64,18 @@ public:
 	}
 	void setHP(uint16 hp) {
 		_hitPoints = hp;
+		if (_fullHP && hp > _fullHP)
+			_fullHP = hp;
+	}
+
+	//! Hit points this actor counts as "full" for health bars. U8 stores no
+	//! per-NPC maximum (getMaxHP() = 2 * STR only holds for some), so: the
+	//! Avatar uses getMaxHP(); spawned monsters record their rolled HP; anyone
+	//! else is taken to be at full health when first asked, and the record
+	//! rises if they are ever healed higher. Runtime only (not saved).
+	uint16 getFullHP() const;
+	void resetFullHP(uint16 hp) {
+		_fullHP = hp;
 	}
 	int16 getMana() const {
 		return _mana;
@@ -419,6 +431,7 @@ protected:
 	int16 _dexterity;
 	int16 _intelligence;
 	uint16 _hitPoints;
+	mutable uint16 _fullHP = 0;   // see getFullHP()
 	int16 _mana;
 
 	uint16 _alignment, _enemyAlignment;
