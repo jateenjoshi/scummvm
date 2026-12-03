@@ -140,6 +140,7 @@ private:
 	Point3 _captureHome, _captureLastPos;
 	uint32 _captureMovedAt = 0;
 	int _captureSeg = -1;
+	uint32 _captureLastHit = 0;
 
 	// Necromancy free-cast driver: replays the avatar's "look" cheat-menu
 	// (Spell Book -> Earth -> <spell>) to cast a spell with no reagents. Driven

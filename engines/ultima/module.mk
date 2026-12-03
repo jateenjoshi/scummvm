@@ -614,6 +614,7 @@ MODULE_OBJS += \
 	ultima8/world/actors/grant_peace_process.o \
 	ultima8/world/actors/guard_process.o \
 	ultima8/world/actors/heal_process.o \
+	ultima8/world/actors/hit_feedback.o \
 	ultima8/world/actors/loiter_process.o \
 	ultima8/world/actors/main_actor.o \
 	ultima8/world/actors/npc_dat.o \

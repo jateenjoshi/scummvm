@@ -36,6 +36,7 @@
 #include "ultima/ultima8/world/actors/monster_info.h"
 #include "ultima/ultima8/gfx/shape_info.h"
 #include "ultima/ultima8/world/get_object.h"
+#include "ultima/ultima8/world/actors/hit_feedback.h"
 #include "common/rational.h"
 #include "common/translation.h"
 #include "graphics/fontman.h"
@@ -815,6 +816,33 @@ Common::Error Ultima8Engine::runGame() {
 					      a->getStr(), a->getMaxHP(), a->isDead() ? 1 : 0, mi ? mi->_minHp : -1, mi ? mi->_maxHp : -1);
 				}
 				_isRunning = false;
+			}
+			if (now >= capStart && getenv("U8_HITS_TEST") && now - _captureLastHit > 350) {
+				// hit-feedback test: every 350ms a nearby NPC (every 4th time the Avatar)
+				// takes 3-14 damage, recorded like a real hit (this run only)
+				_captureLastHit = now;
+				static uint32 n = 0;
+				Actor *target = nullptr;
+				if (++n % 4 == 0) {
+					target = av;
+				} else {
+					const Point3 ap = av->getLocation();
+					for (uint16 id = 2 + (n % 50); id < 256 && !target; id++) {
+						Actor *a = getActor(id);
+						if (a && !a->isDead() && a->getMapNum() == av->getMapNum()) {
+							const Point3 p = a->getLocation();
+							if (ABS(p.x - ap.x) < 400 && ABS(p.y - ap.y) < 400)
+								target = a;
+						}
+					}
+				}
+				if (target) {
+					const int dmg = 3 + (n * 7) % 12;
+					target->getFullHP();
+					if (target->getHP() > dmg + 1)
+						target->setHP(target->getHP() - dmg);
+					HitFeedback::add(target->getObjId(), dmg, target == av);
+				}
 			}
 			if (now >= capStart && !_captureOn && getenv("U8_BARS_TEST")) {
 				// health-bar test: halve every NPC's hit points (this run only) and show

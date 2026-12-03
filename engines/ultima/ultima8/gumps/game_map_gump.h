@@ -173,6 +173,8 @@ protected:
 	uint32 hoverOutlineColor(uint16 actorId) const;
 	bool isHostileToAvatar(const Actor *npc) const;
 	void paintHealthBars(RenderSurface *surf, int32 lerp_factor);
+	void paintHitFeedback(RenderSurface *surf, int32 lerp_factor);
+	bool headAnchor(const Actor *a, int32 lerp_factor, int32 &gx, int32 &top);
 public:
 	//! Diagnostic (capture mode U8_BARS_TEST): bars for damaged NPCs of any alignment.
 	static bool _barsTest;

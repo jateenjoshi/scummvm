@@ -79,6 +79,8 @@ public:
 	// display list), using col32 (0 = default). Must follow PaintDisplayList so
 	// the item's screenspace position is up to date.
 	void PaintHoverHighlight(RenderSurface *surf, uint16 itemId, uint32 color = 0);
+	//! Repaint an item with a colour blended over its pixels (hit flash).
+	void PaintFlash(RenderSurface *surf, uint16 itemId, uint32 col32);
 
 	// Trace and find an object. Returns objid.
 	// If face is non-NULL, also return the face of the 3d bbox (x,y) is on

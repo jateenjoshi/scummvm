@@ -413,6 +413,18 @@ void ItemSorter::PaintHoverHighlight(RenderSurface *surf, uint16 itemId, uint32 
 	}
 }
 
+void ItemSorter::PaintFlash(RenderSurface *surf, uint16 itemId, uint32 col32) {
+	if (!itemId || !surf)
+		return;
+	for (SortItem *si = _items; si != nullptr; si = si->_next) {
+		if (si->_itemNum == itemId) {
+			surf->PaintHighlight(si->_shape, si->_frame, si->_sxBot, si->_syBot, si->_trans,
+			                     (si->_flags & Item::FLG_FLIPPED) != 0, col32);
+			return;
+		}
+	}
+}
+
 /**
  * Recursively paint this item and all its dependencies.
  * Returns true if recursion should stop.

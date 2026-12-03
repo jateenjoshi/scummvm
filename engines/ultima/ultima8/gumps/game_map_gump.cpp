@@ -32,6 +32,7 @@
 #include "ultima/ultima8/gfx/shape.h"
 #include "ultima/ultima8/gfx/shape_frame.h"
 #include "ultima/ultima8/world/get_object.h"
+#include "ultima/ultima8/world/actors/hit_feedback.h"
 #include "ultima/ultima8/world/actors/actor.h"
 #include "ultima/ultima8/gfx/texture.h"
 #include "ultima/ultima8/gfx/inbetween_frames.h"
@@ -319,6 +320,82 @@ void GameMapGump::PaintThis(RenderSurface *surf, int32 lerp_factor, bool scaled)
 		_displayList->PaintHoverHighlight(surf, _hoverActorId, hoverOutlineColor(_hoverActorId));
 
 	paintHealthBars(surf, lerp_factor);
+	paintHitFeedback(surf, lerp_factor);
+}
+
+// Above an actor's head: the top of its visible sprite, so overlays never cover
+// the face - but no more than 12px above its collision box, so a raised weapon
+// (which extends the sprite) doesn't send them floating off.
+bool GameMapGump::headAnchor(const Actor *a, int32 lerp_factor, int32 &gx, int32 &top) {
+	int32 gy;
+	if (!GetLocationOfItem(a->getObjId(), gx, gy, lerp_factor))
+		return false;
+	const int boxTop = gy - a->getWorldBox()._zd;
+	const Shape *shape = a->getShapeObject();
+	const ShapeFrame *frame = shape ? shape->getFrame(a->getFrame()) : nullptr;
+	const int spriteTop = frame ? gy - frame->_yoff : boxTop;
+	top = MIN(spriteTop, boxTop) < boxTop - 12 ? boxTop - 12 : MIN(spriteTop, boxTop);
+	return true;
+}
+
+// 3x5 pixel digits, one row per nibble-ish: bit 2 = left column
+static const uint8 DIGITS[10][5] = {
+	{7, 5, 5, 5, 7}, {2, 6, 2, 2, 7}, {7, 1, 7, 4, 7}, {7, 1, 7, 1, 7}, {5, 5, 7, 1, 1},
+	{7, 4, 7, 1, 7}, {7, 4, 7, 5, 7}, {7, 1, 1, 1, 1}, {7, 5, 7, 5, 7}, {7, 5, 7, 1, 7}};
+
+// Draw a number in 2x-scaled 3x5 digits centred on cx, top at y, with a dark outline.
+static void drawNumber(RenderSurface *surf, int value, int cx, int y, int r, int g, int b, uint8 alpha) {
+	const Common::String s = Common::String::format("%d", value);
+	const int S = 2, adv = 4 * S;
+	int x = cx - (int)(s.size() * adv - S) / 2;
+	for (int pass = 0; pass < 2; pass++) {             // 0: outline, 1: digits
+		int xx = x;
+		for (uint i = 0; i < s.size(); i++, xx += adv) {
+			const uint8 *d = DIGITS[s[i] - '0'];
+			for (int row = 0; row < 5; row++)
+				for (int col = 0; col < 3; col++) {
+					if (!(d[row] & (4 >> col)))
+						continue;
+					const int px = xx + col * S, py = y + row * S;
+					if (pass == 0)
+						surf->fillBlended(TEX32_PACK_RGBA(0x10, 0x08, 0x04, alpha), Common::Rect32(px - 1, py - 1, px + S + 1, py + S + 1));
+					else
+						surf->fillBlended(TEX32_PACK_RGBA(r, g, b, alpha), Common::Rect32(px, py, px + S, py + S));
+				}
+		}
+	}
+}
+
+// Hit feedback: a struck actor flashes white for a moment, and the damage rises
+// from above its head as a number - pale gold for damage dealt, red for damage
+// the Avatar takes - fading out as it goes.
+void GameMapGump::paintHitFeedback(RenderSurface *surf, int32 lerp_factor) {
+	const uint32 now = g_system->getMillis();
+	for (const auto &h : HitFeedback::live(now)) {
+		const uint32 age = now - h._start;
+		const Actor *a = getActor(h._objId);
+		if (age < HitFeedback::FLASH_MS && a && !a->isDead()) {
+			const uint8 alpha = (uint8)(0xB0 * (HitFeedback::FLASH_MS - age) / HitFeedback::FLASH_MS);
+			_displayList->PaintFlash(surf, h._objId, TEX32_PACK_RGBA(0xFF, 0xFF, 0xFF, alpha));
+		}
+		if (!a)
+			continue;
+		int32 gx, top;
+		if (!headAnchor(a, lerp_factor, gx, top))
+			continue;
+		// newer hits on the same actor start above the ones still rising
+		int stack = 0;
+		for (const auto &o : HitFeedback::live(now))
+			if (o._objId == h._objId && o._start < h._start)
+				stack++;
+		const float f = (float)age / HitFeedback::NUMBER_MS;     // 0 .. 1
+		const int y = top - 18 - (int)(f * 22) - (stack % 3) * 6;
+		const uint8 alpha = f < 0.6f ? 0xFF : (uint8)(0xFF * (1.0f - f) / 0.4f);
+		if (h._toAvatar)
+			drawNumber(surf, h._damage, gx + h._drift, y, 0xFF, 0x48, 0x38, alpha);
+		else
+			drawNumber(surf, h._damage, gx + h._drift, y, 0xFF, 0xE0, 0x80, alpha);
+	}
 }
 
 bool GameMapGump::_barsTest = false;
@@ -342,17 +419,9 @@ void GameMapGump::paintHealthBars(RenderSurface *surf, int32 lerp_factor) {
 		const int hp = a->getHP();
 		if (ri._objId != _hoverActorId && !((hostile || _barsTest) && hp < full))
 			continue;
-		int32 gx, gy;
-		if (!GetLocationOfItem(ri._objId, gx, gy, lerp_factor))
+		int32 gx, top;
+		if (!headAnchor(a, lerp_factor, gx, top))
 			continue;
-		// above the head: the top of the visible sprite, so the bar never covers the
-		// face - but no more than 12px above the collision box, so a raised weapon
-		// (which extends the sprite) doesn't send the bar floating off
-		const int boxTop = gy - a->getWorldBox()._zd;
-		const Shape *shape = a->getShapeObject();
-		const ShapeFrame *frame = shape ? shape->getFrame(a->getFrame()) : nullptr;
-		const int spriteTop = frame ? gy - frame->_yoff : boxTop;
-		const int top = MIN(spriteTop, boxTop) < boxTop - 12 ? boxTop - 12 : MIN(spriteTop, boxTop);
 		const int x0 = gx - W / 2, y0 = top - H - 3;
 		int filled = full ? (CLIP<int>(hp, 0, full) * W + full - 1) / full : 0;
 		surf->fill32(TEX32_PACK_RGB(0x10, 0x08, 0x08), Common::Rect32(x0 - 1, y0 - 1, x0 + W + 1, y0 + H + 1));

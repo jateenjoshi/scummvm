@@ -34,6 +34,7 @@
 #include "ultima/ultima8/gfx/main_shape_archive.h"
 #include "ultima/ultima8/gfx/shape.h"
 #include "ultima/ultima8/world/actors/actor_anim_process.h"
+#include "ultima/ultima8/world/actors/hit_feedback.h"
 #include "ultima/ultima8/world/actors/animation_tracker.h"
 #include "ultima/ultima8/world/actors/anim_action.h"
 #include "ultima/ultima8/world/actors/npc_dat.h"
@@ -1213,6 +1214,9 @@ void Actor::receiveHitU8(uint16 other, Direction dir, int damage, uint16 damage_
 		Process *sp = new SpriteProcess(620, start, end, 1, 1, pt.x, pt.y, pt.z);
 		Kernel::get_instance()->addProcess(sp);
 	}
+
+	if (damage > 0)
+		HitFeedback::add(_objId, damage, _objId == kMainActorId);
 
 	// CHEAT (temp branch): the avatar is immune to attack damage -- never
 	// lose HP or die in the combat-damage path.
