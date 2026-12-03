@@ -19,10 +19,20 @@
  *
  */
 
+// Capture mode (diagnostic, see U8_CAPTURE below) reads its settings from the environment.
+#define FORBIDDEN_SYMBOL_EXCEPTION_getenv
+
 #include "ultima/ultima8/ultima8.h"
 #include "ultima/ultima8/gfx/inbetween_frames.h"
+#include "ultima/ultima8/gfx/sprite_overrides.h"
 
 #include "common/file.h"
+#include "image/bmp.h"
+#include "image/png.h"
+#include "ultima/ultima8/kernel/kernel.h"
+#include "ultima/ultima8/world/actors/actor.h"
+#include "ultima/ultima8/world/actors/actor_anim_process.h"
+#include "ultima/ultima8/world/actors/animation.h"
 #include "common/rational.h"
 #include "common/translation.h"
 #include "graphics/fontman.h"
@@ -30,7 +40,6 @@
 #include "common/compression/unzip.h"
 #include "engines/dialogs.h"
 #include "engines/util.h"
-#include "image/png.h"
 #include "ultima/ultima.h"
 #include "ultima/ultima8/audio/audio_mixer.h"
 #include "ultima/ultima8/audio/cru_music_process.h"
@@ -605,6 +614,7 @@ Common::Error Ultima8Engine::startupGame() {
 	// Position interpolation looks nice on U8, but causes Crusader to look janky.
 	ConfMan.registerDefault("interpolate", _gameInfo->_type == GameInfo::GAME_U8);
 	ConfMan.registerDefault("inbetweens", true);
+	ConfMan.registerDefault("spriteoverrides", true);
 	ConfMan.registerDefault("cheat", false);
 	// Run the U8 simulation at 60fps instead of the original fixed 30fps.
 	// On by default; set to false to restore the original 30fps behavior.
@@ -764,9 +774,61 @@ Common::Error Ultima8Engine::runGame() {
 
 	int32 next_ticks = _fastTicksNow();  // Next time is right now!
 
+	// Capture mode (diagnostic): with U8_CAPTURE=<dir> set, hold run + forward on
+	// the Avatar in straight segments (turning one step between them), save a
+	// crop around the screen centre (the camera follows the Avatar) at ~60fps to
+	// <dir>/f<millis>.png, log facing + frame once per capture, then quit.
+	// U8_CAPTURE_ORIG=1 switches the replacement sprites off for a reference run.
+	const char *capDir = getenv("U8_CAPTURE");
+	_captureDir = capDir ? capDir : "";
+	// The replacement-sprite switch is remembered in the config ('l'), so set it explicitly.
+	if (capDir)
+		SpriteOverrides::setEnabled(getenv("U8_CAPTURE_ORIG") == nullptr);
+	const int capSegMs = getenv("U8_CAPTURE_SEG_MS") ? atoi(getenv("U8_CAPTURE_SEG_MS")) : 2500;
+	const int capSegs = getenv("U8_CAPTURE_SEGS") ? atoi(getenv("U8_CAPTURE_SEGS")) : 8;
+	uint32 capStart = 0;
+
 	Common::Event event;
 	while (_isRunning) {
 		_inBetweenFrame = true;  // Will get set false if it's not an _inBetweenFrame
+
+		if (!_captureDir.empty() && getMainActor()) {
+			// Segment n runs facing 2n (of 16, i.e. the 8 sprite facings in turn).
+			// Each run cycle is started directly on the Avatar; when it ends he is
+			// put back on his starting spot, so obstacles can't stop him.
+			Actor *av = getMainActor();
+			const uint32 now = g_system->getMillis();
+			if (!capStart)
+				capStart = now + 1500;          // let the loaded save settle first
+			if (now >= capStart) {
+				if (!_captureOn)
+					_captureHome = av->getLocation();   // where the save put him
+				const int seg = (now - capStart) / capSegMs;
+				if (seg >= capSegs) {
+					_isRunning = false;
+				} else {
+					_captureOn = true;
+					// Hold run + forward like a player would; at the start of each segment
+					// (and whenever he is blocked) put him back home facing the segment's
+					// direction.
+					const Direction dir = static_cast<Direction>((seg * 2) % 16);
+					const Point3 here = av->getLocation();
+					if (here != _captureLastPos) {
+						_captureLastPos = here;
+						_captureMovedAt = now;
+					}
+					if (seg != _captureSeg || now - _captureMovedAt > 200) {
+						av->move(_captureHome);
+						av->setDir(dir);
+						_captureSeg = seg;
+						_captureMovedAt = now;
+						debug("CAPTURE reset seg %d dir %d at %u", seg, (int)dir, now);
+					}
+					handleActionDown(ACTION_MOVE_RUN);
+					handleActionDown(ACTION_MOVE_FORWARD);
+				}
+			}
+		}
 
 		if (!_frameLimit) {
 			for (unsigned int tick = 0; tick < Kernel::TICKS_PER_FRAME; tick++) {
@@ -929,6 +991,26 @@ void Ultima8Engine::paint() {
 	// End _painting
 	_screen->EndPainting();
 
+	if (_captureOn) {
+		// Capture mode: a crop around the screen centre, at most every 16ms.
+		const uint32 now = g_system->getMillis();
+		if (now - _captureLast >= 16) {
+			_captureLast = now;
+			const Graphics::Surface &s = _screen->getRawSurface()->rawSurface();
+			const int C = 120;
+			Common::Rect rc(s.w / 2 - C, s.h / 2 - C, s.w / 2 + C, s.h / 2 + C);
+			Graphics::Surface sub = s.getSubArea(rc);
+			Common::DumpFile f;
+			if (f.open(Common::Path(Common::String::format("%s/f%08u.bmp", _captureDir.c_str(), now)), true)) {
+				Image::writeBMP(f, sub);
+				f.close();
+			}
+			const Actor *av = getMainActor();
+			if (av)
+				debug("CAPTURE f%08u dir %d frame %u shape %u", now, (int)av->getDir(), av->getFrame(), av->getShape());
+		}
+	}
+
 	Graphics::Screen *screen = getScreen();
 	if (screen) {
 		if (_fpsDisplay)
@@ -955,10 +1037,12 @@ void Ultima8Engine::drawFpsOverlay(Graphics::Screen *screen) {
 	extern double g_gumpHogMs;
 	extern const char *g_gumpHogName;
 
-	const int N = 9;
+	const int N = 10;
 	Common::String lines[N];
 	lines[8] = Common::String::format("inbetween %s", !InbetweenFrames::isLoaded() ? "no data"
 		: InbetweenFrames::isEnabled() ? "on (o)" : "off (o)");
+	lines[9] = Common::String::format("new art %s", !SpriteOverrides::isLoaded() ? "no data"
+		: SpriteOverrides::isEnabled() ? "on (l)" : "off (l)");
 	lines[0] = Common::String::format("sim   %3d fps", _fpsSimRate);
 	lines[1] = Common::String::format("paint %3d fps", _fpsPaintRate);
 	lines[2] = Common::String::format("paint %4.1f ms", _fpsPaintMs);
@@ -1376,6 +1460,10 @@ void Ultima8Engine::handleActionDown(KeybindingAction action) {
 	case ACTION_TOGGLE_INBETWEENS:
 		InbetweenFrames::setEnabled(!InbetweenFrames::isSwitchedOn());
 		ConfMan.setBool("inbetweens", InbetweenFrames::isSwitchedOn());
+		break;
+	case ACTION_TOGGLE_SPRITE_OVERRIDES:
+		SpriteOverrides::setEnabled(!SpriteOverrides::isSwitchedOn());
+		ConfMan.setBool("spriteoverrides", SpriteOverrides::isSwitchedOn());
 		break;
 	case ACTION_CLICK_TO_MOVE:
 		GameMapGump::Set_clickToMove(true);
@@ -1804,6 +1892,7 @@ void Ultima8Engine::applyGameSettings() {
 	_frameLimit = ConfMan.getBool("frameLimit");
 	_interpolate = ConfMan.getBool("interpolate");
 	InbetweenFrames::setEnabled(ConfMan.getBool("inbetweens"));
+	SpriteOverrides::setEnabled(ConfMan.getBool("spriteoverrides"));
 	_cheatsEnabled = ConfMan.getBool("cheat");
 
 	// Sim-rate multiplier (U8 only). Doubling it runs the simulation at 60fps:

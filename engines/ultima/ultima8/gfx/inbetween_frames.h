@@ -49,24 +49,31 @@ class ShapeFrame;
 class InbetweenFrames {
 public:
 	static const uint32 FRAME_BASE = 0x40000000;
+	//! Frame ids of the second set (in-betweens of SpriteOverrides art) start here.
+	static const uint32 OVERRIDE_BASE = 0x50000000;
 
 	//! Load the sidecar file; returns false (and stays empty) if absent/bad.
 	static bool load(Common::SeekableReadStream &rs);
+	//! Load the optional second set, made from the replacement frames of
+	//! SpriteOverrides (same file format, same steps). findPair() uses it for
+	//! frames that are currently replaced, the main set for everything else.
+	static bool loadOverrides(Common::SeekableReadStream &rs);
 	static void clear();
 
 	static bool isEnabled() { return _enabled && _data; }
 	static bool isSwitchedOn() { return _enabled; }
 	static void setEnabled(bool enabled) { _enabled = enabled; }
-	static bool isLoaded() { return _data != nullptr; }
+	static bool isLoaded() { return _data != nullptr || _ovr != nullptr; }
 
 	//! Number of sub-steps per source frame (in-betweens per pair + 1).
-	static uint32 getSteps() { return _data ? _data->_steps : 0; }
+	static uint32 getSteps() { return _data ? _data->_steps : _ovr ? _ovr->_steps : 0; }
 
 	//! Does any pair exist for this shape? Cheap pre-check.
 	static bool hasShape(uint32 shape);
 
 	//! Frame id of the first in-between for frameA -> frameB (the rest follow
-	//! consecutively), or 0 if there is none.
+	//! consecutively), or 0 if there is none. Uses the override set when
+	//! frameA is currently replaced by SpriteOverrides.
 	static uint32 findPair(uint32 shape, uint32 frameA, uint32 frameB);
 
 	//! Resolve a frame id handed out by findPair (nullptr if not ours).
@@ -86,7 +93,10 @@ private:
 		~Data();
 	};
 
+	static Data *loadData(Common::SeekableReadStream &rs);
+
 	static Data *_data;   // null until a file loads
+	static Data *_ovr;    // in-betweens of replacement art (optional)
 	static bool _enabled;
 };
 

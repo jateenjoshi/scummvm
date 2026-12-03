@@ -22,11 +22,13 @@
 #include "ultima/ultima8/misc/common_types.h"
 #include "ultima/ultima8/gfx/inbetween_frames.h"
 #include "ultima/ultima8/gfx/shape_frame.h"
+#include "ultima/ultima8/gfx/sprite_overrides.h"
 
 namespace Ultima {
 namespace Ultima8 {
 
 InbetweenFrames::Data *InbetweenFrames::_data = nullptr;
+InbetweenFrames::Data *InbetweenFrames::_ovr = nullptr;
 bool InbetweenFrames::_enabled = true;
 
 InbetweenFrames::Data::~Data() {
@@ -41,17 +43,43 @@ static inline uint64 pairKey(uint32 shape, uint32 a, uint32 b) {
 void InbetweenFrames::clear() {
 	delete _data;
 	_data = nullptr;
+	delete _ovr;
+	_ovr = nullptr;
 }
 
 bool InbetweenFrames::load(Common::SeekableReadStream &rs) {
-	clear();
+	delete _data;
+	_data = loadData(rs);
+	if (_data && _ovr && _ovr->_steps != _data->_steps) {
+		warning("InbetweenFrames: override set has %u steps, main set %u; dropping the override set", _ovr->_steps, _data->_steps);
+		delete _ovr;
+		_ovr = nullptr;
+	}
+	if (_data)
+		debug(1, "InbetweenFrames: loaded %u frames, %u steps", _data->_frames.size(), _data->_steps);
+	return _data != nullptr;
+}
 
+bool InbetweenFrames::loadOverrides(Common::SeekableReadStream &rs) {
+	delete _ovr;
+	_ovr = loadData(rs);
+	if (_ovr && _data && _ovr->_steps != _data->_steps) {
+		warning("InbetweenFrames: override set has %u steps, main set %u; ignoring it", _ovr->_steps, _data->_steps);
+		delete _ovr;
+		_ovr = nullptr;
+	}
+	if (_ovr)
+		debug(1, "InbetweenFrames: loaded %u override frames", _ovr->_frames.size());
+	return _ovr != nullptr;
+}
+
+InbetweenFrames::Data *InbetweenFrames::loadData(Common::SeekableReadStream &rs) {
 	if (rs.readUint32BE() != MKTAG('U', '8', 'I', 'B') || rs.readUint16LE() != 1)
-		return false;
+		return nullptr;
 	const uint32 steps = rs.readUint16LE();
 	const uint32 pairCount = rs.readUint32LE();
 	if (steps < 2)
-		return false;
+		return nullptr;
 
 	Data *d = new Data();
 	d->_steps = steps;
@@ -74,7 +102,7 @@ bool InbetweenFrames::load(Common::SeekableReadStream &rs) {
 			if (w <= 0 || h <= 0 || w > 1024 || h > 1024 || rs.err() || rs.eos()) {
 				warning("InbetweenFrames: bad frame in pair %u (shape %u %u->%u)", p, shape, a, b);
 				delete d;
-				return false;
+				return nullptr;
 			}
 			pixels.resize(w * h);
 			rs.read(pixels.data(), w * h);
@@ -90,33 +118,38 @@ bool InbetweenFrames::load(Common::SeekableReadStream &rs) {
 
 	if (rs.err()) {
 		delete d;
-		return false;
+		return nullptr;
 	}
-	_data = d;
-	debug(1, "InbetweenFrames: loaded %u pairs, %u frames, %u steps", pairCount, d->_frames.size(), steps);
-	return true;
+	return d;
 }
 
 bool InbetweenFrames::hasShape(uint32 shape) {
-	return _data && _data->_shapes.contains(shape);
+	return (_data && _data->_shapes.contains(shape)) || (_ovr && _ovr->_shapes.contains(shape));
 }
 
 uint32 InbetweenFrames::findPair(uint32 shape, uint32 frameA, uint32 frameB) {
-	if (!_data)
+	// A replaced frame only blends with in-betweens made from the replacement art.
+	const bool replaced = SpriteOverrides::getFrame(shape, frameA) != nullptr;
+	Data *d = replaced ? _ovr : _data;
+	if (!d)
 		return 0;
-	auto it = _data->_pairs.find(pairKey(shape, frameA, frameB));
-	if (it == _data->_pairs.end())
+	auto it = d->_pairs.find(pairKey(shape, frameA, frameB));
+	if (it == d->_pairs.end())
 		return 0;
-	return FRAME_BASE + it->_value;
+	return (replaced ? OVERRIDE_BASE : FRAME_BASE) + it->_value;
 }
 
 const ShapeFrame *InbetweenFrames::getFrame(uint32 shape, uint32 frameId) {
-	if (!_data || frameId < FRAME_BASE)
+	if (frameId < FRAME_BASE)
 		return nullptr;
-	const uint32 idx = frameId - FRAME_BASE;
-	if (idx >= _data->_frames.size() || _data->_frames[idx]._shape != shape)
+	const bool ovr = frameId >= OVERRIDE_BASE;
+	const Data *d = ovr ? _ovr : _data;
+	if (!d)
 		return nullptr;
-	return _data->_frames[idx]._frame;
+	const uint32 idx = frameId - (ovr ? OVERRIDE_BASE : FRAME_BASE);
+	if (idx >= d->_frames.size() || d->_frames[idx]._shape != shape)
+		return nullptr;
+	return d->_frames[idx]._frame;
 }
 
 } // End of namespace Ultima8

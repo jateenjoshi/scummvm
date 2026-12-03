@@ -31,6 +31,7 @@
 #include "ultima/ultima8/gfx/render_surface.h"
 #include "ultima/ultima8/metaengine.h"
 #include "ultima/ultima8/usecode/intrinsics.h"
+#include "ultima/ultima8/misc/point3.h"
 
 namespace Ultima {
 namespace Ultima8 {
@@ -132,6 +133,13 @@ private:
 	int32 _timeOffset;
 	bool _hasCheated;
 	bool _cheatsEnabled;
+	// Capture mode (diagnostic; U8_CAPTURE)
+	Common::String _captureDir;
+	bool _captureOn = false;
+	uint32 _captureLast = 0;
+	Point3 _captureHome, _captureLastPos;
+	uint32 _captureMovedAt = 0;
+	int _captureSeg = -1;
 
 	// Necromancy free-cast driver: replays the avatar's "look" cheat-menu
 	// (Spell Book -> Earth -> <spell>) to cast a spell with no reagents. Driven

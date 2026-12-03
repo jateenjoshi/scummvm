@@ -32,6 +32,7 @@
 #include "ultima/ultima8/world/actors/actor.h"
 #include "ultima/ultima8/gfx/texture.h"
 #include "ultima/ultima8/gfx/inbetween_frames.h"
+#include "ultima/ultima8/gfx/sprite_overrides.h"
 #include "ultima/ultima8/world/actors/actor_anim_process.h"
 #include "ultima/ultima8/world/item_factory.h"
 #include "ultima/ultima8/world/item_sorter.h"
@@ -167,6 +168,7 @@ void GameMapGump::buildRenderSnapshot() {
 				ri._lNext = item->getLerpNextPos();
 				ri._ibBase = 0;
 				ri._ibPhase0 = ri._ibPhase1 = 0;
+				// findPair picks in-betweens matching the frame's art (original or replacement)
 				if (inbetweens && InbetweenFrames::hasShape(ri._shape))
 					setupInbetween(item, ri);
 				_snapshot._items.push_back(ri);
