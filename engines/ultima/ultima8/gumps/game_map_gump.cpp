@@ -338,37 +338,7 @@ bool GameMapGump::headAnchor(const Actor *a, int32 lerp_factor, int32 &gx, int32
 	return true;
 }
 
-// 3x5 pixel digits, one row per nibble-ish: bit 2 = left column
-static const uint8 DIGITS[10][5] = {
-	{7, 5, 5, 5, 7}, {2, 6, 2, 2, 7}, {7, 1, 7, 4, 7}, {7, 1, 7, 1, 7}, {5, 5, 7, 1, 1},
-	{7, 4, 7, 1, 7}, {7, 4, 7, 5, 7}, {7, 1, 1, 1, 1}, {7, 5, 7, 5, 7}, {7, 5, 7, 1, 7}};
-
-// Draw a number in 2x-scaled 3x5 digits centred on cx, top at y, with a dark outline.
-static void drawNumber(RenderSurface *surf, int value, int cx, int y, int r, int g, int b, uint8 alpha) {
-	const Common::String s = Common::String::format("%d", value);
-	const int S = 2, adv = 4 * S;
-	int x = cx - (int)(s.size() * adv - S) / 2;
-	for (int pass = 0; pass < 2; pass++) {             // 0: outline, 1: digits
-		int xx = x;
-		for (uint i = 0; i < s.size(); i++, xx += adv) {
-			const uint8 *d = DIGITS[s[i] - '0'];
-			for (int row = 0; row < 5; row++)
-				for (int col = 0; col < 3; col++) {
-					if (!(d[row] & (4 >> col)))
-						continue;
-					const int px = xx + col * S, py = y + row * S;
-					if (pass == 0)
-						surf->fillBlended(TEX32_PACK_RGBA(0x10, 0x08, 0x04, alpha), Common::Rect32(px - 1, py - 1, px + S + 1, py + S + 1));
-					else
-						surf->fillBlended(TEX32_PACK_RGBA(r, g, b, alpha), Common::Rect32(px, py, px + S, py + S));
-				}
-		}
-	}
-}
-
-// Hit feedback: a struck actor flashes white for a moment, and the damage rises
-// from above its head as a number - pale gold for damage dealt, red for damage
-// the Avatar takes - fading out as it goes.
+// Hit feedback: a struck actor flashes white for a moment.
 void GameMapGump::paintHitFeedback(RenderSurface *surf, int32 lerp_factor) {
 	const uint32 now = g_system->getMillis();
 	for (const auto &h : HitFeedback::live(now)) {
@@ -378,23 +348,6 @@ void GameMapGump::paintHitFeedback(RenderSurface *surf, int32 lerp_factor) {
 			const uint8 alpha = (uint8)(0xB0 * (HitFeedback::FLASH_MS - age) / HitFeedback::FLASH_MS);
 			_displayList->PaintFlash(surf, h._objId, TEX32_PACK_RGBA(0xFF, 0xFF, 0xFF, alpha));
 		}
-		if (!a)
-			continue;
-		int32 gx, top;
-		if (!headAnchor(a, lerp_factor, gx, top))
-			continue;
-		// newer hits on the same actor start above the ones still rising
-		int stack = 0;
-		for (const auto &o : HitFeedback::live(now))
-			if (o._objId == h._objId && o._start < h._start)
-				stack++;
-		const float f = (float)age / HitFeedback::NUMBER_MS;     // 0 .. 1
-		const int y = top - 18 - (int)(f * 22) - (stack % 3) * 6;
-		const uint8 alpha = f < 0.6f ? 0xFF : (uint8)(0xFF * (1.0f - f) / 0.4f);
-		if (h._toAvatar)
-			drawNumber(surf, h._damage, gx + h._drift, y, 0xFF, 0x48, 0x38, alpha);
-		else
-			drawNumber(surf, h._damage, gx + h._drift, y, 0xFF, 0xE0, 0x80, alpha);
 	}
 }
 

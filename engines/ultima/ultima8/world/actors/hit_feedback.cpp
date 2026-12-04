@@ -41,7 +41,7 @@ void HitFeedback::add(uint16 objId, int damage, bool toAvatar) {
 
 const Common::Array<HitFeedback::Hit> &HitFeedback::live(uint32 now) {
 	for (uint i = 0; i < _hits.size();) {
-		if (now - _hits[i]._start > NUMBER_MS)
+		if (now - _hits[i]._start > FLASH_MS)
 			_hits.remove_at(i);
 		else
 			i++;

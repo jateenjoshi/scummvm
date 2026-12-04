@@ -30,7 +30,7 @@ namespace Ultima8 {
 
 /**
  * Recent hits, for on-screen feedback: the struck actor flashes white for a
- * moment and the damage floats up above it as a number. Runtime only.
+ * moment. Runtime only.
  */
 class HitFeedback {
 public:
@@ -43,7 +43,6 @@ public:
 	};
 
 	static const uint32 FLASH_MS = 150;
-	static const uint32 NUMBER_MS = 900;
 
 	static void add(uint16 objId, int damage, bool toAvatar);
 	//! Drop expired hits; returns the live ones.
