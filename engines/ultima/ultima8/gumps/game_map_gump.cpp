@@ -22,6 +22,10 @@
 #include "ultima/ultima.h"
 #include "common/system.h"
 #include "ultima/ultima8/gumps/game_map_gump.h"
+#include "ultima/ultima8/gfx/palette.h"
+#include "ultima/ultima8/gfx/palette_manager.h"
+#include "ultima/ultima8/world/minimap.h"
+#include "ultima/ultima8/gumps/minimap_gump.h"
 #include "ultima/ultima8/gfx/fonts/rendered_text.h"
 #include "ultima/ultima8/gfx/fonts/font.h"
 #include "ultima/ultima8/gfx/fonts/font_manager.h"
@@ -64,6 +68,7 @@ bool GameMapGump::_highlightItems = false;
 bool GameMapGump::_clickToMove = false;
 bool GameMapGump::_clickToAttack = false;
 bool GameMapGump::_clickToCast = false;
+bool GameMapGump::_showAutomap = false;
 bool GameMapGump::_showFootpads = false;
 int GameMapGump::_gridlines = 0;
 
@@ -326,6 +331,7 @@ void GameMapGump::PaintThis(RenderSurface *surf, int32 lerp_factor, bool scaled)
 
 	paintHealthBars(surf, lerp_factor);
 	paintHitFeedback(surf, lerp_factor);
+	paintAutomap(surf);
 	paintCurrentSpell(surf);
 }
 
@@ -342,6 +348,76 @@ bool GameMapGump::headAnchor(const Actor *a, int32 lerp_factor, int32 &gx, int32
 	const int spriteTop = frame ? gy - frame->_yoff : boxTop;
 	top = MIN(spriteTop, boxTop) < boxTop - 12 ? boxTop - 12 : MIN(spriteTop, boxTop);
 	return true;
+}
+
+// Diablo-style automap ('Tab'): the explored-area map (the same data the 'm'
+// minimap shows) in a see-through panel in the top-right corner, centred on the
+// Avatar and projected the way the game is - each map cell becomes an isometric
+// diamond - so directions on the map match directions on screen.
+void GameMapGump::paintAutomap(RenderSurface *surf) {
+	if (!_showAutomap)
+		return;
+	MiniMapGump *mmg = dynamic_cast<MiniMapGump *>(Ultima8Engine::get_instance()->getDesktopGump()->FindGump<MiniMapGump>());
+	if (!mmg)
+		return;
+	MiniMap *mm = mmg->currentMiniMap();
+	const Graphics::Surface *ms = mm->getSurface();
+	const Common::Point a = mmg->avatarCell();
+	Palette *pal = PaletteManager::get_instance()->getPalette(PaletteManager::Pal_Game);
+
+	// The panel: top-right, dark see-through background, thin border.
+	const int PW = 200, PH = 130, M = 6;
+	const Common::Rect32 box(_dims.right - M - PW, _dims.top + M, _dims.right - M, _dims.top + M + PH);
+	surf->fillBlended(TEX32_PACK_RGBA(0x08, 0x06, 0x10, 0xA0), box);
+
+	// A cell one step along world x moves (S, S/2) on screen, along y (-S, S/2).
+	const int S = 2;
+	const int cx = box.left + PW / 2, cy = box.top + PH / 2;
+	const int reach = (PW / S + PH / S) / 2 + 2;
+	for (int dy = -reach; dy <= reach; dy++) {
+		for (int dx = -reach; dx <= reach; dx++) {
+			const int px = a.x + dx, py = a.y + dy;
+			if (px < 0 || py < 0 || px >= ms->w || py >= ms->h)
+				continue;
+			const uint32 v = ms->getPixel(px, py);
+			if (v == 255) // unexplored
+				continue;
+			const int sx = cx + (dx - dy) * S, sy = cy + (dx + dy) * S / 2;
+			if (sx - S < box.left || sx + S > box.right || sy - S < box.top || sy + S > box.bottom)
+				continue;
+			// The map's own colours, see-through; the edge of what you've explored
+			// is outlined. (Each cell is ~2x2 tiles, too coarse to pick out walls.)
+			byte r, g, b;
+			pal->get(v, r, g, b);
+			bool edge = false;
+			static const int8 nb[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+			for (int k = 0; k < 4 && !edge; k++) {
+				const int qx = px + nb[k][0], qy = py + nb[k][1];
+				if (qx < 0 || qy < 0 || qx >= ms->w || qy >= ms->h)
+					continue;
+				if (ms->getPixel(qx, qy) == 255)
+					edge = true;
+			}
+			const uint32 col = edge ? TEX32_PACK_RGBA(0xE8, 0xD8, 0xB0, 0xA0)
+			                        : TEX32_PACK_RGBA(r, g, b, 0xA8);
+			// diamond S*2 wide, S tall, as horizontal spans
+			for (int row = 0; row < S; row++) {
+				const int half = S - ABS(2 * row + 1 - S);
+				surf->fillBlended(col, Common::Rect32(sx - half, sy - S / 2 + row, sx + half, sy - S / 2 + row + 1));
+			}
+		}
+	}
+
+	// The Avatar: a bright marker at the centre.
+	const uint32 mark = TEX32_PACK_RGB(0xFF, 0xF0, 0x60);
+	surf->fill32(mark, Common::Rect32(cx, cy - 2, cx + 1, cy + 3));
+	surf->fill32(mark, Common::Rect32(cx - 2, cy, cx + 3, cy + 1));
+
+	const uint32 border = TEX32_PACK_RGB(0x9A, 0x70, 0xB0);
+	surf->drawLine32(border, box.left, box.top, box.right - 1, box.top);
+	surf->drawLine32(border, box.left, box.bottom - 1, box.right - 1, box.bottom - 1);
+	surf->drawLine32(border, box.left, box.top, box.left, box.bottom - 1);
+	surf->drawLine32(border, box.right - 1, box.top, box.right - 1, box.bottom - 1);
 }
 
 // The current spell (what 'x' + left-click casts), bottom-left: "F2  Rock Flesh".

@@ -84,6 +84,16 @@ void MiniMapGump::run() {
 	minimap->update(*currentmap);
 }
 
+MiniMap *MiniMapGump::currentMiniMap() {
+	const uint32 mapNum = World::get_instance()->getCurrentMap()->getNum();
+	MiniMap *minimap = _minimaps[mapNum];
+	if (!minimap) {
+		minimap = new MiniMap(mapNum);
+		_minimaps[mapNum] = minimap;
+	}
+	return minimap;
+}
+
 void MiniMapGump::generate() {
 	World *world = World::get_instance();
 	CurrentMap *currentmap = world->getCurrentMap();

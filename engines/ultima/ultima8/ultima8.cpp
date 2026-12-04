@@ -732,6 +732,19 @@ float Ultima8Engine::spellCooldownLeft() const {
 	return since >= SPELL_COOLDOWN_MS ? 0 : 1.0f - (float)since / SPELL_COOLDOWN_MS;
 }
 
+void Ultima8Engine::ensureMiniMapGump() {
+	// The minimap gump records explored areas (and saves them) while it exists,
+	// even hidden - keep one around so the automap knows where you've been.
+	Gump *desktop = getDesktopGump();
+	if (!desktop || !getMainActor() || desktop->FindGump<MiniMapGump>())
+		return;
+	MiniMapGump *mmg = new MiniMapGump(4, 4);
+	mmg->InitGump(0);
+	mmg->setRelativePosition(Gump::TOP_LEFT, 4, 4);
+	mmg->HideGump();
+	_miniMapAutoHidden = true;
+}
+
 int Ultima8Engine::currentSpell() const {
 	if (_currentSpell >= 0)
 		return _currentSpell;
@@ -859,6 +872,11 @@ Common::Error Ultima8Engine::runGame() {
 				}
 				_isRunning = false;
 			}
+			if (getenv("U8_MINIMAP_TEST") && !_captureCastDone && now >= capStart + 300) { // show the minimap
+				_captureCastDone = true;
+				ensureMiniMapGump();
+				GameMapGump::toggleAutomap();
+			}
 			if (getenv("U8_GALLERY_TEST") && !_captureCastDone && now >= capStart + 300) { // show the spell gallery
 				_captureCastDone = true;
 				SpellGalleryGump *g = new SpellGalleryGump();
@@ -963,6 +981,10 @@ Common::Error Ultima8Engine::runGame() {
 				}
 			}
 		}
+
+		// Keep exploration recording for the automap (cheap when it already exists).
+		if (_kernel->getTickNum() % 60 == 0)
+			ensureMiniMapGump();
 
 		if (!_frameLimit) {
 			for (unsigned int tick = 0; tick < Kernel::TICKS_PER_FRAME; tick++) {
@@ -1456,10 +1478,18 @@ void Ultima8Engine::handleActionDown(KeybindingAction action) {
 			av->useInventoryItem(79);
 		}
 		break;
+	case ACTION_AUTOMAP:
+		ensureMiniMapGump();
+		GameMapGump::toggleAutomap();
+		break;
 	case ACTION_MINIMAP: {
 		Gump *desktop = getDesktopGump();
 		Gump *mmg = desktop->FindGump<MiniMapGump>();
-		if (!mmg) {
+		if (mmg && _miniMapAutoHidden) {
+			// the always-recording one made by ensureMiniMapGump: just show it
+			_miniMapAutoHidden = false;
+			mmg->UnhideGump();
+		} else if (!mmg) {
 			mmg = new MiniMapGump(4, 4);
 			mmg->InitGump(0);
 			mmg->setRelativePosition(Gump::TOP_LEFT, 4, 4);

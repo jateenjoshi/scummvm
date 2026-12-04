@@ -49,6 +49,11 @@ public:
 	void run() override;
 
 	void generate();
+
+	//! The explored-area map for the current game map (created if needed), and
+	//! the Avatar's cell in it - for the Diablo-style automap overlay.
+	MiniMap *currentMiniMap();
+	Common::Point avatarCell() const { return Common::Point(_ax, _ay); }
 	void clear();
 	bool dump(const Common::Path &filename) const;
 

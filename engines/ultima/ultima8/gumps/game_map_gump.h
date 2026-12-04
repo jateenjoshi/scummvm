@@ -120,6 +120,10 @@ public:
 	static bool is_clickToCast() {
 		return _clickToCast;
 	}
+	// Diablo-style automap: the explored map drawn over the game view ('Tab').
+	static void toggleAutomap() {
+		_showAutomap = !_showAutomap;
+	}
 	static bool getShowFootpads() {
 		return _showFootpads;
 	}
@@ -182,6 +186,7 @@ protected:
 	bool isHostileToAvatar(const Actor *npc) const;
 	void paintHealthBars(RenderSurface *surf, int32 lerp_factor);
 	void paintCurrentSpell(RenderSurface *surf);
+	void paintAutomap(RenderSurface *surf);
 	void paintHitFeedback(RenderSurface *surf, int32 lerp_factor);
 	bool headAnchor(const Actor *a, int32 lerp_factor, int32 &gx, int32 &top);
 public:
@@ -193,6 +198,7 @@ private:
 	static bool _clickToMove;
 	static bool _clickToAttack;
 	static bool _clickToCast;
+	static bool _showAutomap;
 	static bool _showFootpads;
 	static int _gridlines;
 };

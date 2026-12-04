@@ -77,6 +77,7 @@ static const KeybindingRecord U8_KEYS[] = {
 	{ ACTION_JUMP, "JUMP", _s("Jump (fake both-button-click)"), "SPACE", nullptr },
 	{ ACTION_MOVE_STEP, "MOVE_STEP", _s("Careful step"), "LCTRL", "JOY_LEFT_TRIGGER" },
 	{ ACTION_CLICK_TO_MOVE, "CLICK_TO_MOVE", _s("Click-to-move (hold)"), "v", nullptr },
+	{ ACTION_AUTOMAP, "AUTOMAP", _s("Toggle map overlay"), "TAB", nullptr },
 	{ ACTION_CLICK_TO_CAST, "CLICK_TO_CAST", _s("Cast current spell with left-click (hold)"), "x", nullptr },
 	{ ACTION_SPELL_GALLERY, "SPELL_GALLERY", _s("Open Necromancy spell gallery"), "n", nullptr },
 	{ ACTION_SPELL_F1, "SPELL_F1", _s("Spell hotkey F1"), "F1", nullptr },

@@ -163,7 +163,8 @@ private:
 	int8 _necroHotkeys[12];
 	int _currentSpell = -1;
 	uint32 _lastSpellCast = 0;
-	bool _stasisFromSpell = false; //!< current stasis was set by a spell effect script
+	bool _stasisFromSpell = false;
+	bool _miniMapAutoHidden = false; //!< the minimap gump was made hidden, just to record exploration //!< current stasis was set by a spell effect script
 
 	unsigned int _inversion;
 	bool _crusaderTeleporting; //!< Flag used by the usecode to know if Crusader is currently teleporting
@@ -473,6 +474,7 @@ public:
 	int currentSpell() const;
 	void setCurrentSpell(int idx) { _currentSpell = idx; }
 	bool castCurrentSpell(uint16 target);
+	void ensureMiniMapGump();
 	//! Minimum time between hotkey casts (Diablo-style cast recovery).
 	static const uint32 SPELL_COOLDOWN_MS = 600;
 	//! 0..1: how much of the cooldown is left (0 = ready).
