@@ -35,14 +35,25 @@ namespace Ultima8 {
  * routine, so seeing it run is how we detect a spell has been "constructed".
  * (Effect class/offset captured by usecode tracing; tied to the U8 game data.)
  */
-struct NecroSpellDef {
-	const char *_name;     //!< spell-book name (also the cast navigation key)
-	uint16 _effectClass;   //!< usecode class of the spell's effect routine
-	uint16 _effectOffset;  //!< entry offset of the effect routine in that class
+enum SpellSchool {
+	kSchoolNecromancy, kSchoolTheurgy, kSchoolSorcery, kSchoolThaumaturgy, kNumSpellSchools
 };
 
+struct NecroSpellDef {
+	const char *_name;     //!< spell-book name
+	uint8 _school;         //!< SpellSchool
+	uint16 _effectClass;   //!< usecode class of the spell's effect routine
+	uint16 _effectOffset;  //!< entry offset of the effect routine in that class
+	uint8 _argBytes;       //!< argument bytes the spell book passes to it
+	uint8 _args[5];
+};
+
+//! All spells (despite the name): the 10 Necromancy spells first, then Theurgy,
+//! Sorcery and Thaumaturgy.
 extern const NecroSpellDef g_necroSpells[];
 extern const int g_numNecroSpells;
+static const int kNumNecromancySpells = 10;
+extern const char *const g_spellSchoolNames[kNumSpellSchools];
 
 /**
  * If (ucClass, offset) is the entry point of a Necromancy spell effect routine,

@@ -27,6 +27,7 @@
 #include "common/stream.h"
 #include "graphics/screen.h"
 #include "ultima/detection.h"
+#include "ultima/ultima8/usecode/necro_spells.h"
 #include "ultima/ultima8/games/game_info.h"
 #include "ultima/ultima8/gfx/render_surface.h"
 #include "ultima/ultima8/metaengine.h"
@@ -141,6 +142,9 @@ private:
 	uint32 _captureMovedAt = 0;
 	int _captureSeg = -1;
 	uint32 _captureLastHit = 0;
+	bool _captureCastDone = false;
+	uint32 _captureRecastAt = 0;
+	int _captureRecastTgt = 0;
 
 	// Necromancy free-cast driver: replays the avatar's "look" cheat-menu
 	// (Spell Book -> Earth -> <spell>) to cast a spell with no reagents. Driven
@@ -157,6 +161,9 @@ private:
 	uint32 _learnedNecro;
 	//! F1..F12 -> Necromancy spell index assignment (-1 = unassigned). Persisted.
 	int8 _necroHotkeys[12];
+	int _currentSpell = -1;
+	uint32 _lastSpellCast = 0;
+	bool _stasisFromSpell = false; //!< current stasis was set by a spell effect script
 
 	unsigned int _inversion;
 	bool _crusaderTeleporting; //!< Flag used by the usecode to know if Crusader is currently teleporting
@@ -280,6 +287,13 @@ public:
 
 	void setAvatarInStasis(bool stat) {
 		_avatarInStasis = stat;
+		_stasisFromSpell = false;
+	}
+	//! Hotkey spells may be cast unless the Avatar is frozen by something other
+	//! than a spell's own script (a cutscene, conversation, ...). Spells such as
+	//! Flame Bolt freeze him until they resolve; that shouldn't block the next cast.
+	bool canCastSpellNow() const {
+		return !_avatarInStasis || _stasisFromSpell;
 	}
 	bool isAvatarInStasis() const {
 		return _avatarInStasis;
@@ -429,13 +443,17 @@ public:
 	}
 	//! Free-cast a Necromancy spell by name (no reagents) by replaying the
 	//! avatar's cheat-menu spell book. Returns true if the cast was started.
-	bool castNecroSpell(const Common::String &spellName);
+	//! target: an object to aim at, 0 = none, -1 = whatever is under the cursor.
+	bool castNecroSpell(const Common::String &spellName, int target = -1);
 	//! Per-frame driver for an in-flight castNecroSpell(); no-op when idle.
 	void tickNecroCast();
 
 	//! Necromancy spell-book state (indexed by g_necroSpells[]).
 	bool isNecroSpellLearned(int idx) const {
-		return idx >= 0 && idx < 32 && (_learnedNecro & (1u << idx)) != 0;
+		// TEMP (testing): every Necromancy spell counts as learned. Remove with the
+		// other tmp-play cheats; the real learned bits are still tracked and saved.
+		return idx >= 0 && idx < g_numNecroSpells;
+		//return idx >= 0 && idx < 32 && (_learnedNecro & (1u << idx)) != 0;
 	}
 	void markNecroSpellLearned(int idx) {
 		if (idx >= 0 && idx < 32) _learnedNecro |= (1u << idx);
@@ -450,6 +468,15 @@ public:
 	void assignNecroHotkey(int fkey, int spellIdx) {
 		if (fkey >= 0 && fkey < 12) _necroHotkeys[fkey] = (int8)spellIdx;
 	}
+	//! The spell 'x' + left-click casts (index into g_necroSpells, -1 = none);
+	//! F1-F12 pick it. Runtime only: defaults to the first hotkeyed spell.
+	int currentSpell() const;
+	void setCurrentSpell(int idx) { _currentSpell = idx; }
+	bool castCurrentSpell(uint16 target);
+	//! Minimum time between hotkey casts (Diablo-style cast recovery).
+	static const uint32 SPELL_COOLDOWN_MS = 600;
+	//! 0..1: how much of the cooldown is left (0 = ready).
+	float spellCooldownLeft() const;
 	int necroHotkeySpell(int fkey) const {
 		return (fkey >= 0 && fkey < 12) ? _necroHotkeys[fkey] : -1;
 	}

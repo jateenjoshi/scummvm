@@ -32,6 +32,8 @@ namespace Ultima8 {
 
 DEFINE_RUNTIME_CLASSTYPE_CODE(TargetGump)
 
+ObjId TargetGump::_autoTarget = 0;
+
 TargetGump::TargetGump() : ModalGump(), _targetTracing(false) {
 
 }
@@ -56,8 +58,18 @@ void TargetGump::InitGump(Gump *newparent, bool take_focus) {
 	// we need a notifier process
 	CreateNotifier();
 
+	if (_autoTarget) {
+		// a hotkey cast already chose its target (what was under the cursor):
+		// answer on the first tick (not here - our creator still needs us to
+		// hand back the notifier's pid) and never show the target cursor
+		_autoResolve = _autoTarget;
+		_autoTarget = 0;
+		return;
+	}
+
 	Mouse *mouse = Mouse::get_instance();
 	mouse->pushMouseCursor(Mouse::MOUSE_TARGET);
+	_cursorPushed = true;
 
 	// NB: intentionally leave the Diablo-style inventory panels open. The target
 	// click is resolved by tracing the whole desktop (see onMouseUp), which
@@ -66,9 +78,21 @@ void TargetGump::InitGump(Gump *newparent, bool take_focus) {
 	// the area the panel doesn't cover remain clickable as well.
 }
 
+void TargetGump::run() {
+	ModalGump::run();
+	if (_autoResolve) {
+		debugC(kDebugObject, "Target auto-resolved to %u", _autoResolve);
+		_processResult = _autoResolve;
+		_autoResolve = 0;
+		Close();
+	}
+}
+
 void TargetGump::Close(bool no_del) {
-	Mouse *mouse = Mouse::get_instance();
-	mouse->popMouseCursor();
+	if (_cursorPushed) {
+		Mouse::get_instance()->popMouseCursor();
+		_cursorPushed = false;
+	}
 
 	ModalGump::Close(no_del);
 }

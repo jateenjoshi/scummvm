@@ -19,7 +19,9 @@
  *
  */
 
+#include "common/system.h"
 #include "ultima/ultima8/world/actors/actor_anim_process.h"
+#include "ultima/ultima.h"
 
 #include "common/config-manager.h"
 #include "ultima/ultima8/audio/audio_process.h"
@@ -167,7 +169,29 @@ bool ActorAnimProcess::getInbetweenState(uint32 &cur, uint32 &next, bool &flippe
 	return step < steps;
 }
 
+uint32 ActorAnimProcess::_avatarQuickTurnUntil = 0;
+ProcId ActorAnimProcess::_castPid = 0;
+bool ActorAnimProcess::_castFired = false;
+
 void ActorAnimProcess::run() {
+	// The Avatar's cast animations advance several steps per tick (see
+	// AVATAR_CAST_SPEED); everything else, one.
+	if (_firstFrame && _castFired && _itemNum == kMainActorId && GAME_IS_U8 &&
+	        Animation::isCastAnimU8(_action)) {
+		// The spell's projectile is away: skip its wind-down gestures.
+		debugC(kDebugActor, "Skipped Avatar cast anim %d after the spell fired", (int)_action);
+		terminate();
+		return;
+	}
+	const bool fast = _itemNum == kMainActorId && GAME_IS_U8 &&
+		(Animation::isCastAnimU8(_action) ||
+		 (_action == Animation::stand && g_system->getMillis() < _avatarQuickTurnUntil));
+	const int n = fast ? AVATAR_CAST_SPEED : 1;
+	for (int i = 0; i < n && !is_terminated(); i++)
+		runStep();
+}
+
+void ActorAnimProcess::runStep() {
 	if (_firstFrame) {
 		bool ret = init();
 		if (!ret) {

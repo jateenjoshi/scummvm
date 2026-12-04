@@ -20,6 +20,7 @@
  */
 
 #include "ultima/ultima8/kernel/process.h"
+#include "ultima/ultima8/world/actors/actor_anim_process.h"
 #include "ultima/ultima8/kernel/kernel.h"
 #include "ultima/ultima8/ultima8.h"
 
@@ -90,6 +91,9 @@ void Process::waitFor(ProcId pid) {
 			return;
 		}
 		p->_waiting.push_back(_pid);
+		// A hotkey-cast spell waiting on its projectile has fired (see ActorAnimProcess).
+		if (_pid == ActorAnimProcess::_castPid && p->getType() == ActorAnimProcess::PROJECTILE_PROC_TYPE)
+			ActorAnimProcess::_castFired = true;
 
 		// Note: The original games sync itemnum between processes
 		// here if either one is zero, but that seems to break things

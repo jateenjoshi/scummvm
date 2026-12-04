@@ -33,6 +33,12 @@ class UCProcess;
 
 class TargetGump : public ModalGump {
 public:
+	//! Diablo-style cast at cursor: if set, the next TargetGump resolves at once to
+	//! this object instead of asking the player to click one (one shot).
+	static ObjId _autoTarget;
+
+	void run() override;
+
 	ENABLE_RUNTIME_CLASSTYPE()
 
 	TargetGump();
@@ -54,6 +60,8 @@ public:
 
 private:
 	bool _targetTracing;
+	ObjId _autoResolve = 0;   //!< answer to give on the first tick (hotkey cast)
+	bool _cursorPushed = false;
 };
 
 } // End of namespace Ultima8

@@ -22,6 +22,10 @@
 #include "ultima/ultima.h"
 #include "common/system.h"
 #include "ultima/ultima8/gumps/game_map_gump.h"
+#include "ultima/ultima8/gfx/fonts/rendered_text.h"
+#include "ultima/ultima8/gfx/fonts/font.h"
+#include "ultima/ultima8/gfx/fonts/font_manager.h"
+#include "ultima/ultima8/usecode/necro_spells.h"
 #include "ultima/ultima8/gumps/gump_notify_process.h"
 #include "ultima/ultima8/gumps/slider_gump.h"
 #include "ultima/ultima8/kernel/kernel.h"
@@ -59,6 +63,7 @@ DEFINE_RUNTIME_CLASSTYPE_CODE(GameMapGump)
 bool GameMapGump::_highlightItems = false;
 bool GameMapGump::_clickToMove = false;
 bool GameMapGump::_clickToAttack = false;
+bool GameMapGump::_clickToCast = false;
 bool GameMapGump::_showFootpads = false;
 int GameMapGump::_gridlines = 0;
 
@@ -321,6 +326,7 @@ void GameMapGump::PaintThis(RenderSurface *surf, int32 lerp_factor, bool scaled)
 
 	paintHealthBars(surf, lerp_factor);
 	paintHitFeedback(surf, lerp_factor);
+	paintCurrentSpell(surf);
 }
 
 // Above an actor's head: the top of its visible sprite, so overlays never cover
@@ -336,6 +342,50 @@ bool GameMapGump::headAnchor(const Actor *a, int32 lerp_factor, int32 &gx, int32
 	const int spriteTop = frame ? gy - frame->_yoff : boxTop;
 	top = MIN(spriteTop, boxTop) < boxTop - 12 ? boxTop - 12 : MIN(spriteTop, boxTop);
 	return true;
+}
+
+// The current spell (what 'x' + left-click casts), bottom-left: "F2  Rock Flesh".
+// Bright while the cast key is held, dim otherwise; greyed if not yet learned.
+void GameMapGump::paintCurrentSpell(RenderSurface *surf) {
+	Ultima8Engine *eng = Ultima8Engine::get_instance();
+	const int spell = eng->currentSpell();
+	if (spell < 0 || spell >= g_numNecroSpells)
+		return;
+	Font *font = FontManager::get_instance()->getGameFont(6, true);
+	if (!font)
+		return;
+	Common::String label = g_necroSpells[spell]._name;
+	for (int fk = 0; fk < 12; fk++)
+		if (eng->necroHotkeySpell(fk) == spell) {
+			label = Common::String::format("F%d  %s", fk + 1, g_necroSpells[spell]._name);
+			break;
+		}
+	unsigned int rem;
+	RenderedText *txt = font->renderText(label, rem);
+	int tw, th;
+	txt->getSize(tw, th);
+	th = font->getHeight();
+	const int x = _dims.left + 6, y = _dims.bottom - th - 12;
+	const bool held = is_clickToCast();
+	surf->fillBlended(TEX32_PACK_RGBA(0x10, 0x08, 0x14, held ? 0xE0 : 0x90),
+	                  Common::Rect32(x, y, x + tw + 12, y + th + 6));
+	const uint32 border = held ? TEX32_PACK_RGB(0xD0, 0xA0, 0xF0) : TEX32_PACK_RGB(0x6A, 0x50, 0x80);
+	surf->drawLine32(border, x, y, x + tw + 11, y);
+	surf->drawLine32(border, x, y + th + 5, x + tw + 11, y + th + 5);
+	surf->drawLine32(border, x, y, x, y + th + 5);
+	surf->drawLine32(border, x + tw + 11, y, x + tw + 11, y + th + 5);
+	txt->draw(surf, x + 6, y + 3 + font->getBaseline());
+	delete txt;
+	if (!eng->isNecroSpellLearned(spell))
+		surf->fillBlended(TEX32_PACK_RGBA(0, 0, 0, 0xA0), Common::Rect32(x + 1, y + 1, x + tw + 11, y + th + 5));
+
+	// Cooldown: the box dims and a bar along its bottom drains to empty.
+	const float cd = eng->spellCooldownLeft();
+	if (cd > 0) {
+		surf->fillBlended(TEX32_PACK_RGBA(0, 0, 0, 0x70), Common::Rect32(x + 1, y + 1, x + tw + 11, y + th + 5));
+		const int bw = (int)((tw + 10) * cd);
+		surf->fill32(TEX32_PACK_RGB(0xD0, 0xA0, 0xF0), Common::Rect32(x + 1, y + th + 3, x + 1 + bw, y + th + 5));
+	}
 }
 
 // Hit feedback: a struck actor flashes white for a moment.
@@ -602,6 +652,20 @@ Gump *GameMapGump::onMouseDown(int button, int32 mx, int32 my) {
 	//       held; a left-click walks into range of the clicked (or nearby)
 	//       target and swings, repeating while the button stays held.
 	// With neither held, left-click stays vanilla U8 (item drag, look).
+	if (button == Mouse::BUTTON_LEFT && is_clickToCast()) {
+		// 'x' held: cast the current spell at what was clicked - an actor or
+		// item there, else the ground under the cursor.
+		Ultima8Engine *eng = Ultima8Engine::get_instance();
+		if (eng->canCastSpellNow()) {
+			int32 cmx = mx, cmy = my;
+			ParentToGump(cmx, cmy);
+			Point3 coords;
+			const uint16 objID = TraceCoordinates(cmx, cmy, coords);
+			eng->castCurrentSpell(objID == kMainActorId ? 0 : objID);
+		}
+		return this;
+	}
+
 	if (button == Mouse::BUTTON_LEFT && (is_clickToAttack() || is_clickToMove())) {
 		MainActor *avatar = getMainActor();
 		if (avatar && !Ultima8Engine::get_instance()->isAvatarInStasis()) {
@@ -741,7 +805,7 @@ void GameMapGump::onMouseClick(int button, int32 mx, int32 my) {
 		// In click-to-move mode the left-click pathfind is fired on
 		// mouse-down (see onMouseDown); swallow the click here so it
 		// doesn't also "look". Otherwise fall back to vanilla U8 look.
-		if (is_clickToMove())
+		if (is_clickToMove() || is_clickToCast())
 			break;
 
 		MainActor *avatar = getMainActor();
@@ -790,7 +854,7 @@ void GameMapGump::onMouseDouble(int button, int32 mx, int32 my) {
 	MainActor *avatar = getMainActor();
 	switch (button) {
 	case Mouse::BUTTON_LEFT: {
-		if (avatar->isInCombat()) break;
+		if (avatar->isInCombat() || is_clickToCast()) break;
 
 		if (Mouse::get_instance()->isMouseDownEvent(Mouse::BUTTON_RIGHT)) break;
 

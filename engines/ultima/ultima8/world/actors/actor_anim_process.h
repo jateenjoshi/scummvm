@@ -47,6 +47,20 @@ public:
 
 	void run() override;
 
+	//! Diablo-style quick casting: the Avatar's spell-casting animations
+	//! (cast1-cast5) play this many times faster. Spell scripts wait on these
+	//! animations, so this is most of a spell's wind-up.
+	static const int AVATAR_CAST_SPEED = 5;
+	//! Until this time (ms) the Avatar's turn-to-face (stand) animations are sped
+	//! up the same way: set briefly when a spell is cast from a hotkey.
+	static uint32 _avatarQuickTurnUntil;
+	//! The latest hotkey-cast spell script, and whether it has launched its
+	//! projectile yet (it waits on it). After that, the cast animations it asks
+	//! the Avatar to play are its wind-down, and are skipped.
+	static ProcId _castPid;
+	static bool _castFired;
+	static const uint16 PROJECTILE_PROC_TYPE = 0x220;
+
 	void terminate() override;
 
 	Common::String dumpInfo() const override;
@@ -95,6 +109,8 @@ protected:
 
 	//! Interpolate position on repeated frames
 	bool _interpolate;
+
+	void runStep();
 };
 
 } // End of namespace Ultima8

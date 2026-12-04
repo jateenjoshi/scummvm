@@ -112,6 +112,14 @@ public:
 	static bool is_clickToAttack() {
 		return _clickToAttack;
 	}
+	// Diablo-style casting: while the cast key (default 'x') is held, left-click
+	// casts the current spell (chosen with F1-F12) at what was clicked. Transient.
+	static void Set_clickToCast(bool enabled) {
+		_clickToCast = enabled;
+	}
+	static bool is_clickToCast() {
+		return _clickToCast;
+	}
 	static bool getShowFootpads() {
 		return _showFootpads;
 	}
@@ -173,6 +181,7 @@ protected:
 	uint32 hoverOutlineColor(uint16 actorId) const;
 	bool isHostileToAvatar(const Actor *npc) const;
 	void paintHealthBars(RenderSurface *surf, int32 lerp_factor);
+	void paintCurrentSpell(RenderSurface *surf);
 	void paintHitFeedback(RenderSurface *surf, int32 lerp_factor);
 	bool headAnchor(const Actor *a, int32 lerp_factor, int32 &gx, int32 &top);
 public:
@@ -183,6 +192,7 @@ private:
 	static bool _highlightItems;
 	static bool _clickToMove;
 	static bool _clickToAttack;
+	static bool _clickToCast;
 	static bool _showFootpads;
 	static int _gridlines;
 };

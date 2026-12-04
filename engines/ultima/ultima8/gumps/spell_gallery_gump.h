@@ -23,6 +23,7 @@
 #define ULTIMA8_GUMPS_SPELLGALLERYGUMP_H
 
 #include "ultima/ultima8/gumps/gump.h"
+#include "ultima/ultima8/usecode/necro_spells.h"
 #include "ultima/ultima8/misc/classtype.h"
 
 namespace Ultima {
@@ -31,7 +32,8 @@ namespace Ultima8 {
 class RenderedText;
 
 /**
- * Diablo-style Necromancy spell gallery: a grid of the ten Necromancy spells.
+ * Diablo-style spell gallery: one column per school (Necromancy, Theurgy,
+ * Sorcery, Thaumaturgy) listing its spells.
  * Spells the avatar has constructed are lit; the rest are greyed out. Click a
  * learned spell to select it, then press F1-F12 to bind that spell to a hotkey
  * (handled by the engine's action dispatch while this gump is open). Pressing a
@@ -53,8 +55,8 @@ public:
 	int selectedSpell() const { return _selected; }
 
 	// Layout.
-	static const int COLS = 2;
-	static const int ROWS = 5; // COLS * ROWS must cover g_numNecroSpells
+	static const int COLS = kNumSpellSchools;
+	static const int ROWS = 12; // most spells in one school (Sorcery)
 
 private:
 	//! Map a parent-relative point to a spell index, or -1.
@@ -62,7 +64,10 @@ private:
 
 	int _selected;
 	int _cellW, _cellH, _pad, _headerH;
-	RenderedText *_names[16];
+	//! Spell index in each cell (column = school, row = order in it), -1 = empty.
+	int _cell[COLS][ROWS];
+	RenderedText *_names[48];
+	RenderedText *_heads[COLS];
 	RenderedText *_title;
 };
 

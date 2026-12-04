@@ -41,15 +41,28 @@ static const int kFontNum = 6;
 
 SpellGalleryGump::SpellGalleryGump()
 	: Gump(0, 0, 0, 0, 0, FLAG_DONT_SAVE, LAYER_NORMAL), _selected(-1),
-	  _cellW(150), _cellH(22), _pad(8), _headerH(22), _title(nullptr) {
-	for (int i = 0; i < 16; ++i)
+	  _cellW(150), _cellH(20), _pad(8), _headerH(40), _title(nullptr) {
+	for (int i = 0; i < 48; ++i)
 		_names[i] = nullptr;
+	for (int c = 0; c < COLS; ++c) {
+		_heads[c] = nullptr;
+		for (int r = 0; r < ROWS; ++r)
+			_cell[c][r] = -1;
+	}
+	int filled[COLS] = {};
+	for (int i = 0; i < g_numNecroSpells; ++i) {
+		const int c = g_necroSpells[i]._school;
+		if (c < COLS && filled[c] < ROWS)
+			_cell[c][filled[c]++] = i;
+	}
 }
 
 SpellGalleryGump::~SpellGalleryGump() {
 	delete _title;
-	for (int i = 0; i < 16; ++i)
+	for (int i = 0; i < 48; ++i)
 		delete _names[i];
+	for (int c = 0; c < COLS; ++c)
+		delete _heads[c];
 }
 
 void SpellGalleryGump::InitGump(Gump *newparent, bool take_focus) {
@@ -65,9 +78,11 @@ void SpellGalleryGump::InitGump(Gump *newparent, bool take_focus) {
 	Font *font = FontManager::get_instance()->getGameFont(kFontNum, true);
 	if (font) {
 		unsigned int rem;
-		_title = font->renderText("Necromancy", rem);
-		for (int i = 0; i < g_numNecroSpells && i < 16; ++i)
+		_title = font->renderText("Spells", rem);
+		for (int i = 0; i < g_numNecroSpells && i < 48; ++i)
 			_names[i] = font->renderText(g_necroSpells[i]._name, rem);
+		for (int c = 0; c < COLS; ++c)
+			_heads[c] = font->renderText(g_spellSchoolNames[c], rem);
 	}
 
 	// Centre on screen.
@@ -86,8 +101,7 @@ int SpellGalleryGump::spellAtPoint(int32 mx, int32 my) const {
 	int row = (gy - gridTop) / _cellH;
 	if (col < 0 || col >= COLS || row < 0 || row >= ROWS)
 		return -1;
-	int idx = row * COLS + col;
-	return (idx < g_numNecroSpells) ? idx : -1;
+	return _cell[col][row];
 }
 
 uint16 SpellGalleryGump::TraceObjId(int32 mx, int32 my) {
@@ -126,8 +140,16 @@ void SpellGalleryGump::PaintThis(RenderSurface *surf, int32 /*lerp*/, bool /*sca
 	Font *font = FontManager::get_instance()->getGameFont(kFontNum, true);
 	unsigned int rem;
 
-	for (int i = 0; i < g_numNecroSpells; ++i) {
-		const int col = i % COLS, row = i / COLS;
+	for (int col = 0; col < COLS; ++col) {
+		if (_heads[col] && font)
+			_heads[col]->draw(surf, _pad + col * _cellW + 4, gridTop - 24 + font->getBaseline());
+	}
+
+	for (int col = 0; col < COLS; ++col)
+	for (int row = 0; row < ROWS; ++row) {
+		const int i = _cell[col][row];
+		if (i < 0)
+			continue;
 		const int cx = _pad + col * _cellW;
 		const int cy = gridTop + row * _cellH;
 		const bool learned = eng->isNecroSpellLearned(i);

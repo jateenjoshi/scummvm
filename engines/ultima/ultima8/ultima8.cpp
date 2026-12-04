@@ -69,6 +69,8 @@
 #include "ultima/ultima8/usecode/remorse_intrinsics.h"
 #include "ultima/ultima8/usecode/u8_intrinsics.h"
 #include "ultima/ultima8/usecode/uc_process.h"
+#include "ultima/ultima8/usecode/uc_machine.h"
+#include "ultima/ultima8/gumps/target_gump.h"
 #include "ultima/ultima8/world/actors/actor_bark_notify_process.h"
 #include "ultima/ultima8/world/actors/ambush_process.h"
 #include "ultima/ultima8/world/actors/attack_process.h"
@@ -676,37 +678,77 @@ void Ultima8Engine::scanNecroFoci() {
 		if (!it)
 			continue;
 		uint32 frame = it->getFrame();
-		if ((int)frame < g_numNecroSpells && !isNecroSpellLearned(frame)) {
+		if ((int)frame < kNumNecromancySpells && !isNecroSpellLearned(frame)) {
 			markNecroSpellLearned(frame);
 			debugC(kDebugObject, "Necromancy spell learned (focus): %s", g_necroSpells[frame]._name);
 		}
 	}
 }
 
-bool Ultima8Engine::castNecroSpell(const Common::String &spellName) {
-	if (_necroCasting || spellName.empty())
-		return false;
-	if (isAvatarInStasis())
+bool Ultima8Engine::castNecroSpell(const Common::String &spellName, int target) {
+	if (spellName.empty() || !canCastSpellNow() || spellCooldownLeft() > 0)
 		return false;
 	MainActor *av = getMainActor();
 	if (!av)
 		return false;
+	int idx = -1;
+	for (int i = 0; i < g_numNecroSpells; i++)
+		if (spellName.equalsIgnoreCase(g_necroSpells[i]._name))
+			idx = i;
+	if (idx < 0)
+		return false;
 
-	// The cheat-menu spell book only appears when cheat mode is on; enable it
-	// for the duration of the cast and restore the prior value when finished.
-	_necroSavedCheats = areCheatsEnabled();
-	setCheatMode(true);
+	// Diablo-style: the spell goes to whatever is under the cursor right now, so a
+	// targeted spell doesn't wait for a second click. Nothing under it (or only the
+	// Avatar) -> the normal target cursor appears.
+	TargetGump::_autoTarget = target > 0 ? target : 0;
+	if (target < 0 && _gameMapGump && _mouse) {
+		int32 mx, my;
+		_mouse->getMouseCoords(mx, my);
+		const uint16 under = _desktopGump ? _desktopGump->TraceObjId(mx, my) : 0;
+		if (under && under != kMainActorId && getItem(under))
+			TargetGump::_autoTarget = under;
+	}
 
-	_necroCasting = true;
-	_necroCastStep = 0;
-	_necroCastIdle = 0;
-	_necroCastLastAsk = 0;
-	_necroCastName = spellName;
-
-	// Left-clicking the avatar fires its "look" usecode, which (with cheats on)
-	// opens the cheat menu we navigate: Spell Book -> Earth -> <spell>.
-	av->callUsecodeEvent_look();
+	// Start the spell's effect routine directly, exactly as the original game's
+	// spell book does (spawn <class>:<offset> with the Avatar as "this" and the
+	// same arguments) - no menus, no cheat-mode toggling, no frames of navigation.
+	const NecroSpellDef &sp = g_necroSpells[idx];
+	ActorAnimProcess::_avatarQuickTurnUntil = g_system->getMillis() + 1000;
+	_lastSpellCast = g_system->getMillis();
+	UCProcess *p = new UCProcess(sp._effectClass, sp._effectOffset,
+	                             UCMachine::objectToPtr(kMainActorId), 2,
+	                             sp._argBytes ? sp._args : nullptr, sp._argBytes);
+	ActorAnimProcess::_castPid = Kernel::get_instance()->addProcessExec(p);
+	ActorAnimProcess::_castFired = false;
+	debugC(kDebugObject, "Cast %s directly (auto target %u)", g_necroSpells[idx]._name, TargetGump::_autoTarget);
 	return true;
+}
+
+float Ultima8Engine::spellCooldownLeft() const {
+	if (!_lastSpellCast)
+		return 0;
+	const uint32 since = g_system->getMillis() - _lastSpellCast;
+	return since >= SPELL_COOLDOWN_MS ? 0 : 1.0f - (float)since / SPELL_COOLDOWN_MS;
+}
+
+int Ultima8Engine::currentSpell() const {
+	if (_currentSpell >= 0)
+		return _currentSpell;
+	for (int fk = 0; fk < 12; fk++)
+		if (_necroHotkeys[fk] >= 0 && _necroHotkeys[fk] < g_numNecroSpells)
+			return _necroHotkeys[fk];
+	for (int i = 0; i < g_numNecroSpells; i++)
+		if (isNecroSpellLearned(i))
+			return i;
+	return -1;
+}
+
+bool Ultima8Engine::castCurrentSpell(uint16 target) {
+	const int spell = currentSpell();
+	if (spell < 0 || spell >= g_numNecroSpells || !isNecroSpellLearned(spell))
+		return false;
+	return castNecroSpell(g_necroSpells[spell]._name, target);
 }
 
 void Ultima8Engine::tickNecroCast() {
@@ -816,6 +858,38 @@ Common::Error Ultima8Engine::runGame() {
 					      a->getStr(), a->getMaxHP(), a->isDead() ? 1 : 0, mi ? mi->_minHp : -1, mi ? mi->_maxHp : -1);
 				}
 				_isRunning = false;
+			}
+			if (getenv("U8_GALLERY_TEST") && !_captureCastDone && now >= capStart + 300) { // show the spell gallery
+				_captureCastDone = true;
+				(new SpellGalleryGump())->InitGump(0);
+			}
+			if (_captureRecastAt && now >= _captureRecastAt) {
+				_captureRecastAt = 0;
+				debug("CASTTEST t=%u second cast", now);
+				castCurrentSpell(_captureRecastTgt);
+			}
+			if (now >= capStart && getenv("U8_CAST_TEST") && !_captureCastDone && now >= capStart + 500) {
+				// cast test: cast a necromancy spell by name through the hotkey path
+				_captureCastDone = true;
+				// aim at the nearest other NPC, as if the cursor were over it
+				int tgt = 0, best = 1 << 30;
+				const Point3 ap = av->getLocation();
+				for (uint16 id = 2; id < 256; id++) {
+					const Actor *a = getActor(id);
+					if (a && !a->isDead() && a->getMapNum() == av->getMapNum()) {
+						const Point3 q = a->getLocation();
+						const int dist = ABS(q.x - ap.x) + ABS(q.y - ap.y);
+						if (dist < best) { best = dist; tgt = id; }
+					}
+				}
+				debug("CASTTEST t=%u start %s at npc %d", now, getenv("U8_CAST_TEST"), tgt);
+				for (int i = 0; i < g_numNecroSpells; i++)
+					if (Common::String(getenv("U8_CAST_TEST")).equalsIgnoreCase(g_necroSpells[i]._name))
+						setCurrentSpell(i);
+				GameMapGump::Set_clickToCast(true);   // show the indicator as if 'x' were held
+				castCurrentSpell(tgt);
+				_captureRecastAt = getenv("U8_CAST_AGAIN_MS") ? now + atoi(getenv("U8_CAST_AGAIN_MS")) : 0;
+				_captureRecastTgt = tgt;
 			}
 			if (now >= capStart && getenv("U8_HITS_TEST") && now - _captureLastHit > 350) {
 				// hit-feedback test: every 350ms a nearby NPC (every 4th time the Avatar)
@@ -1055,6 +1129,8 @@ void Ultima8Engine::paint() {
 			const Graphics::Surface &s = _screen->getRawSurface()->rawSurface();
 			const int C = 120;
 			Common::Rect rc(s.w / 2 - C, s.h / 2 - C, s.w / 2 + C, s.h / 2 + C);
+			if (getenv("U8_CAPTURE_FULL"))
+				rc = Common::Rect(0, 0, s.w, s.h);
 			Graphics::Surface sub = s.getSubArea(rc);
 			Common::DumpFile f;
 			if (f.open(Common::Path(Common::String::format("%s/f%08u.bmp", _captureDir.c_str(), now)), true)) {
@@ -1524,6 +1600,9 @@ void Ultima8Engine::handleActionDown(KeybindingAction action) {
 	case ACTION_CLICK_TO_MOVE:
 		GameMapGump::Set_clickToMove(true);
 		break;
+	case ACTION_CLICK_TO_CAST:
+		GameMapGump::Set_clickToCast(true);
+		break;
 	case ACTION_DEC_SORT_ORDER:
 		if (_gameMapGump)
 			_gameMapGump->IncSortOrder(-1);
@@ -1590,10 +1669,10 @@ void Ultima8Engine::handleActionDown(KeybindingAction action) {
 			// Gallery open with a spell selected: (re)assign this hotkey.
 			assignNecroHotkey(fkey, gallery->selectedSpell());
 		} else {
-			// Otherwise cast the spell bound to this hotkey, if any.
+			// Otherwise make this hotkey's spell the current one ('x' + click casts it).
 			int spell = necroHotkeySpell(fkey);
-			if (spell >= 0 && spell < g_numNecroSpells && isNecroSpellLearned(spell))
-				castNecroSpell(g_necroSpells[spell]._name);
+			if (spell >= 0 && spell < g_numNecroSpells)
+				setCurrentSpell(spell);
 		}
 		break;
 	}
@@ -1621,6 +1700,9 @@ void Ultima8Engine::handleActionUp(KeybindingAction action) {
 		break;
 	case ACTION_CLICK_TO_MOVE:
 		GameMapGump::Set_clickToMove(false);
+		break;
+	case ACTION_CLICK_TO_CAST:
+		GameMapGump::Set_clickToCast(false);
 		break;
 	case ACTION_COMBAT:
 		// Releasing the held combat key (U8) ends click-to-attack and
@@ -2287,7 +2369,17 @@ uint32 Ultima8Engine::I_getCurrentTimerTick(const uint8 * /*args*/,
 
 uint32 Ultima8Engine::I_setAvatarInStasis(const uint8 *args, unsigned int argsize) {
 	ARG_SINT16(stasis);
-	get_instance()->setAvatarInStasis(stasis != 0);
+	Ultima8Engine *eng = get_instance();
+	eng->setAvatarInStasis(stasis != 0);
+	if (stasis) {
+		// Was it a spell's effect script that froze the Avatar?
+		const UCProcess *p = dynamic_cast<const UCProcess *>(Kernel::get_instance()->getRunningProcess());
+		if (p)
+			for (int i = 0; i < g_numNecroSpells; i++)
+				if (g_necroSpells[i]._effectClass == p->getClassId())
+					eng->_stasisFromSpell = true;
+		debugC(kDebugObject, "Avatar stasis on (by %s)", eng->_stasisFromSpell ? "spell" : "other");
+	}
 	return 0;
 }
 
