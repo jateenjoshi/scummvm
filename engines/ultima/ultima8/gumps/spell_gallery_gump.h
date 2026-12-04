@@ -53,6 +53,7 @@ public:
 
 	//! Index of the currently selected (learned) spell, or -1.
 	int selectedSpell() const { return _selected; }
+	void setSelectedSpell(int s) { _selected = s; }
 
 	// Layout.
 	static const int COLS = kNumSpellSchools;
@@ -64,6 +65,7 @@ private:
 
 	int _selected;
 	int _cellW, _cellH, _pad, _headerH;
+	int _fontH, _baseline; //!< text is drawn with its baseline at the given y
 	//! Spell index in each cell (column = school, row = order in it), -1 = empty.
 	int _cell[COLS][ROWS];
 	RenderedText *_names[48];

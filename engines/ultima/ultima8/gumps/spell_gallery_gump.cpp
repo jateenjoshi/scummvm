@@ -41,7 +41,8 @@ static const int kFontNum = 6;
 
 SpellGalleryGump::SpellGalleryGump()
 	: Gump(0, 0, 0, 0, 0, FLAG_DONT_SAVE, LAYER_NORMAL), _selected(-1),
-	  _cellW(150), _cellH(20), _pad(8), _headerH(40), _title(nullptr) {
+	  _cellW(150), _cellH(20), _pad(8), _headerH(40), _fontH(10), _baseline(8),
+	  _title(nullptr) {
 	for (int i = 0; i < 48; ++i)
 		_names[i] = nullptr;
 	for (int c = 0; c < COLS; ++c) {
@@ -71,11 +72,19 @@ void SpellGalleryGump::InitGump(Gump *newparent, bool take_focus) {
 	// Reflect any spells constructed (focus items) since we last looked.
 	Ultima8Engine::get_instance()->scanNecroFoci();
 
+	Font *font = FontManager::get_instance()->getGameFont(kFontNum, true);
+	if (font) {
+		_fontH = font->getHeight();
+		_baseline = font->getBaseline();
+	}
+	// Rows sized from the font: title row, school-name row, divider, then cells.
+	_cellH = _fontH + 8;
+	_headerH = 2 * (_fontH + 6) + 4;
+
 	const int w = COLS * _cellW + 2 * _pad;
 	const int h = _headerH + ROWS * _cellH + 2 * _pad;
 	_dims = Common::Rect32(0, 0, w, h);
 
-	Font *font = FontManager::get_instance()->getGameFont(kFontNum, true);
 	if (font) {
 		unsigned int rem;
 		_title = font->renderText("Spells", rem);
@@ -134,16 +143,19 @@ void SpellGalleryGump::PaintThis(RenderSurface *surf, int32 /*lerp*/, bool /*sca
 	surf->drawLine32(border, w - 1, 0, w - 1, h - 1);
 
 	if (_title)
-		_title->draw(surf, _pad, _pad);
+		_title->draw(surf, _pad + 4, _pad + 3 + _baseline);
 
 	const int gridTop = _pad + _headerH;
 	Font *font = FontManager::get_instance()->getGameFont(kFontNum, true);
 	unsigned int rem;
 
 	for (int col = 0; col < COLS; ++col) {
-		if (_heads[col] && font)
-			_heads[col]->draw(surf, _pad + col * _cellW + 4, gridTop - 24 + font->getBaseline());
+		if (_heads[col])
+			_heads[col]->draw(surf, _pad + col * _cellW + 4, _pad + (_fontH + 6) + 3 + _baseline);
 	}
+	surf->drawLine32(TEX32_PACK_RGB(0x6A, 0x50, 0x80), _pad, gridTop - 3, w - _pad - 1, gridTop - 3);
+	const int textDy = (_cellH - _fontH) / 2 + _baseline; // centre a line of text in a cell
+	const int cellIn = _cellW - 12;                          // cell width minus the gap between columns
 
 	for (int col = 0; col < COLS; ++col)
 	for (int row = 0; row < ROWS; ++row) {
@@ -157,10 +169,10 @@ void SpellGalleryGump::PaintThis(RenderSurface *surf, int32 /*lerp*/, bool /*sca
 		// Selection highlight.
 		if (i == _selected)
 			surf->fillBlended(TEX32_PACK_RGBA(0x80, 0x60, 0xA0, 0x80),
-			                  Common::Rect32(cx + 1, cy + 1, cx + _cellW - 1, cy + _cellH - 1));
+			                  Common::Rect32(cx + 1, cy + 1, cx + cellIn, cy + _cellH - 1));
 
 		if (_names[i])
-			_names[i]->draw(surf, cx + 4, cy + 3);
+			_names[i]->draw(surf, cx + 4, cy + textDy);
 
 		// Assigned hotkey label ("F1".."F12"), right-aligned in the cell.
 		for (int fk = 0; fk < 12; ++fk) {
@@ -170,7 +182,7 @@ void SpellGalleryGump::PaintThis(RenderSurface *surf, int32 /*lerp*/, bool /*sca
 				RenderedText *t = font->renderText(Common::String::format("F%d", fk + 1), rem);
 				int tw, th;
 				t->getSize(tw, th);
-				t->draw(surf, cx + _cellW - tw - 6, cy + 3);
+				t->draw(surf, cx + cellIn - tw - 4, cy + textDy);
 				delete t;
 			}
 			break;
@@ -179,7 +191,7 @@ void SpellGalleryGump::PaintThis(RenderSurface *surf, int32 /*lerp*/, bool /*sca
 		// Grey out unlearned spells with a dark translucent overlay.
 		if (!learned)
 			surf->fillBlended(TEX32_PACK_RGBA(0x00, 0x00, 0x00, 0xB0),
-			                  Common::Rect32(cx + 1, cy + 1, cx + _cellW - 1, cy + _cellH - 1));
+			                  Common::Rect32(cx + 1, cy + 1, cx + cellIn, cy + _cellH - 1));
 	}
 }
 

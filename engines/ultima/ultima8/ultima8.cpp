@@ -861,7 +861,11 @@ Common::Error Ultima8Engine::runGame() {
 			}
 			if (getenv("U8_GALLERY_TEST") && !_captureCastDone && now >= capStart + 300) { // show the spell gallery
 				_captureCastDone = true;
-				(new SpellGalleryGump())->InitGump(0);
+				SpellGalleryGump *g = new SpellGalleryGump();
+				g->InitGump(0);
+				g->setSelectedSpell(12);          // Aerial Servant
+				assignNecroHotkey(0, 2);          // F1 Rock Flesh
+				assignNecroHotkey(1, 19);         // F2 Flame Bolt
 			}
 			if (_captureRecastAt && now >= _captureRecastAt) {
 				_captureRecastAt = 0;
