@@ -350,10 +350,44 @@ bool GameMapGump::headAnchor(const Actor *a, int32 lerp_factor, int32 &gx, int32
 	return true;
 }
 
+// Extent of the current map in automap cells along the world axes: every
+// chunk holding ground, walls or roofs. Worked out once per map.
+void GameMapGump::mapCellBounds(int &x0, int &x1, int &y0, int &y1) {
+	static uint32 cachedMap = 0xFFFFFFFF;
+	static int cx0 = 0, cx1 = 0, cy0 = 0, cy1 = 0;
+	CurrentMap *map = World::get_instance()->getCurrentMap();
+	if (map->getNum() != cachedMap) {
+		cachedMap = map->getNum();
+		const int C = MINMAPGUMP_SCALE;
+		int lo[2] = {MAP_NUM_CHUNKS, MAP_NUM_CHUNKS}, hi[2] = {-1, -1};
+		for (int cy = 0; cy < MAP_NUM_CHUNKS; cy++) {
+			for (int cx = 0; cx < MAP_NUM_CHUNKS; cx++) {
+				for (const Item *item : *map->getItemList(cx, cy)) {
+					const ShapeInfo *si = item->getShapeInfo();
+					if (si && !si->is_editor() && (si->_flags & (ShapeInfo::SI_LAND | ShapeInfo::SI_ROOF | ShapeInfo::SI_SEA))) {
+						lo[0] = MIN(lo[0], cx); hi[0] = MAX(hi[0], cx);
+						lo[1] = MIN(lo[1], cy); hi[1] = MAX(hi[1], cy);
+						break;
+					}
+				}
+			}
+		}
+		if (hi[0] < 0) {
+			lo[0] = lo[1] = 0;
+			hi[0] = hi[1] = MAP_NUM_CHUNKS - 1;
+		}
+		cx0 = lo[0] * C; cx1 = hi[0] * C + C - 1;
+		cy0 = lo[1] * C; cy1 = hi[1] * C + C - 1;
+	}
+	x0 = cx0; x1 = cx1; y0 = cy0; y1 = cy1;
+}
+
 // Diablo-style automap ('Tab'): the explored-area map (the same data the 'm'
-// minimap shows) in a see-through panel in the top-right corner, centred on the
-// Avatar and projected the way the game is - each map cell becomes an isometric
-// diamond - so directions on the map match directions on screen.
+// minimap shows) in the top-right corner, projected the way the game is (each
+// map cell an isometric diamond) so directions on the map match directions on
+// screen. The panel is the shape of the whole current map - its world-axis
+// rectangle seen from the game's angle - and only explored parts are drawn on
+// it; the Avatar is a marker moving within it.
 void GameMapGump::paintAutomap(RenderSurface *surf) {
 	if (!_showAutomap)
 		return;
@@ -365,59 +399,93 @@ void GameMapGump::paintAutomap(RenderSurface *surf) {
 	const Common::Point a = mmg->avatarCell();
 	Palette *pal = PaletteManager::get_instance()->getPalette(PaletteManager::Pal_Game);
 
-	// The panel: top-right, dark see-through background, thin border.
-	const int PW = 200, PH = 130, M = 6;
-	const Common::Rect32 box(_dims.right - M - PW, _dims.top + M, _dims.right - M, _dims.top + M + PH);
-	surf->fillBlended(TEX32_PACK_RGBA(0x08, 0x06, 0x10, 0xA0), box);
+	// The map's cell rectangle (cells are centred on integer coordinates, so
+	// its edges are half a cell out).
+	int x0, x1, y0, y1;
+	mapCellBounds(x0, x1, y0, y1);
+	const float X0 = MIN<int>(x0, a.x) - 0.5f, X1 = MAX<int>(x1, a.x) + 0.5f;
+	const float Y0 = MIN<int>(y0, a.y) - 0.5f, Y1 = MAX<int>(y1, a.y) + 0.5f;
 
-	// A cell one step along world x moves (S, S/2) on screen, along y (-S, S/2).
-	const int S = 2;
-	const int cx = box.left + PW / 2, cy = box.top + PH / 2;
-	const int reach = (PW / S + PH / S) / 2 + 2;
-	for (int dy = -reach; dy <= reach; dy++) {
-		for (int dx = -reach; dx <= reach; dx++) {
-			const int px = a.x + dx, py = a.y + dy;
-			if (px < 0 || py < 0 || px >= ms->w || py >= ms->h)
-				continue;
-			const uint32 v = ms->getPixel(px, py);
-			if (v == 255) // unexplored
-				continue;
-			const int sx = cx + (dx - dy) * S, sy = cy + (dx + dy) * S / 2;
-			if (sx - S < box.left || sx + S > box.right || sy - S < box.top || sy + S > box.bottom)
-				continue;
-			// The map's own colours, see-through; the edge of what you've explored
-			// is outlined. (Each cell is ~2x2 tiles, too coarse to pick out walls.)
-			byte r, g, b;
-			pal->get(v, r, g, b);
-			bool edge = false;
-			static const int8 nb[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
-			for (int k = 0; k < 4 && !edge; k++) {
-				const int qx = px + nb[k][0], qy = py + nb[k][1];
-				if (qx < 0 || qy < 0 || qx >= ms->w || qy >= ms->h)
-					continue;
-				if (ms->getPixel(qx, qy) == 255)
-					edge = true;
+	// In iso terms a cell at (x, y) sits at u = x - y across and v = x + y
+	// down; on screen that's (u * S, v * S / 2). Scale to fit MAXW x MAXH,
+	// tucked into the top-right corner.
+	const int MAXW = 260, MAXH = 180, M = 6;
+	const float uMin = X0 - Y1, uMax = X1 - Y0, vMin = X0 + Y0, vMax = X1 + Y1;
+	const float S = MIN(3.0f, MIN((MAXW - 2) / (uMax - uMin), (MAXH - 2) * 2 / (vMax - vMin)));
+	const int PW = int((uMax - uMin) * S) + 2, PH = int((vMax - vMin) * S / 2) + 2;
+	const Common::Rect32 box(_dims.right - M - PW, _dims.top + M, _dims.right - M, _dims.top + M + PH);
+	const float uc = (uMin + uMax) / 2.0f, vc = (vMin + vMax) / 2.0f;
+	const float cx = box.left + PW / 2.0f, cy = box.top + PH / 2.0f;
+	auto toScreen = [&](float x, float y, int &sx, int &sy) {
+		sx = int(floorf(cx + (x - y - uc) * S + 0.5f));
+		sy = int(floorf(cy + (x + y - vc) * S / 2 + 0.5f));
+	};
+
+	auto explored = [&](int x, int y) {
+		return x >= 0 && y >= 0 && x < ms->w && y < ms->h && ms->getPixel(x, y) != 255;
+	};
+	// Row by row: the map's outline gives a span (where X0 <= x <= X1 and
+	// Y0 <= y <= Y1); fill it dark see-through, then the explored cells in it
+	// one pixel at a time (the scale can be well under a pixel per cell),
+	// merging same-coloured runs.
+	for (int py = box.top; py < box.bottom; py++) {
+		const float v = vc + 2.0f * (py + 0.5f - cy) / S;
+		const float uLo = MAX(2 * X0 - v, v - 2 * Y1), uHi = MIN(2 * X1 - v, v - 2 * Y0);
+		if (uLo > uHi)
+			continue;
+		const int pxLo = MAX<int>(box.left, int(ceilf(cx + (uLo - uc) * S - 0.5f)));
+		const int pxHi = MIN<int>(box.right - 1, int(floorf(cx + (uHi - uc) * S - 0.5f)));
+		if (pxLo > pxHi)
+			continue;
+		surf->fillBlended(TEX32_PACK_RGBA(0x08, 0x06, 0x10, 0xA0), Common::Rect32(pxLo, py, pxHi + 1, py + 1));
+
+		uint32 runCol = 0;
+		int runStart = 0;
+		for (int px = pxLo; px <= pxHi + 1; px++) {
+			uint32 col = 0;
+			if (px <= pxHi) {
+				const float u = uc + (px + 0.5f - cx) / S;
+				const int x = int(floorf((u + v) / 2 + 0.5f)), y = int(floorf((v - u) / 2 + 0.5f));
+				if (explored(x, y)) {
+					// The map's own colours, see-through; the edge of what
+					// you've explored is outlined.
+					const bool edge = !explored(x + 1, y) || !explored(x - 1, y) || !explored(x, y + 1) || !explored(x, y - 1);
+					if (edge) {
+						col = TEX32_PACK_RGBA(0xE8, 0xD8, 0xB0, 0xA0);
+					} else {
+						byte r, g, b;
+						pal->get(ms->getPixel(x, y), r, g, b);
+						col = TEX32_PACK_RGBA(r, g, b, 0xA8);
+					}
+				}
 			}
-			const uint32 col = edge ? TEX32_PACK_RGBA(0xE8, 0xD8, 0xB0, 0xA0)
-			                        : TEX32_PACK_RGBA(r, g, b, 0xA8);
-			// diamond S*2 wide, S tall, as horizontal spans
-			for (int row = 0; row < S; row++) {
-				const int half = S - ABS(2 * row + 1 - S);
-				surf->fillBlended(col, Common::Rect32(sx - half, sy - S / 2 + row, sx + half, sy - S / 2 + row + 1));
+			if (col != runCol) {
+				if (runCol)
+					surf->fillBlended(runCol, Common::Rect32(runStart, py, px, py + 1));
+				runCol = col;
+				runStart = px;
 			}
 		}
 	}
 
-	// The Avatar: a bright marker at the centre.
-	const uint32 mark = TEX32_PACK_RGB(0xFF, 0xF0, 0x60);
-	surf->fill32(mark, Common::Rect32(cx, cy - 2, cx + 1, cy + 3));
-	surf->fill32(mark, Common::Rect32(cx - 2, cy, cx + 3, cy + 1));
-
+	// The map's outline: its four corners seen from the game's angle.
+	int tx, ty, rx, ry, bx, by, lx, ly;
+	toScreen(X0, Y0, tx, ty);
+	toScreen(X1, Y0, rx, ry);
+	toScreen(X1, Y1, bx, by);
+	toScreen(X0, Y1, lx, ly);
 	const uint32 border = TEX32_PACK_RGB(0x9A, 0x70, 0xB0);
-	surf->drawLine32(border, box.left, box.top, box.right - 1, box.top);
-	surf->drawLine32(border, box.left, box.bottom - 1, box.right - 1, box.bottom - 1);
-	surf->drawLine32(border, box.left, box.top, box.left, box.bottom - 1);
-	surf->drawLine32(border, box.right - 1, box.top, box.right - 1, box.bottom - 1);
+	surf->drawLine32(border, tx, ty, rx, ry);
+	surf->drawLine32(border, rx, ry, bx, by);
+	surf->drawLine32(border, bx, by, lx, ly);
+	surf->drawLine32(border, lx, ly, tx, ty);
+
+	// The Avatar: a bright marker where it stands.
+	int mx, my;
+	toScreen(a.x, a.y, mx, my);
+	const uint32 mark = TEX32_PACK_RGB(0xFF, 0xF0, 0x60);
+	surf->fill32(mark, Common::Rect32(mx, my - 2, mx + 1, my + 3));
+	surf->fill32(mark, Common::Rect32(mx - 2, my, mx + 3, my + 1));
 }
 
 // The current spell (what 'x' + left-click casts), bottom-left: "F2  Rock Flesh".

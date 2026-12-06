@@ -875,6 +875,9 @@ Common::Error Ultima8Engine::runGame() {
 			if (getenv("U8_MINIMAP_TEST") && !_captureCastDone && now >= capStart + 300) { // show the minimap
 				_captureCastDone = true;
 				ensureMiniMapGump();
+				if (getenv("U8_MINIMAP_FULL")) // reveal the whole current map
+					if (MiniMapGump *mmg = dynamic_cast<MiniMapGump *>(getDesktopGump()->FindGump<MiniMapGump>()))
+						mmg->generate();
 				GameMapGump::toggleAutomap();
 			}
 			if (getenv("U8_GALLERY_TEST") && !_captureCastDone && now >= capStart + 300) { // show the spell gallery

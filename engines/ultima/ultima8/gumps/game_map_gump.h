@@ -187,6 +187,7 @@ protected:
 	void paintHealthBars(RenderSurface *surf, int32 lerp_factor);
 	void paintCurrentSpell(RenderSurface *surf);
 	void paintAutomap(RenderSurface *surf);
+	static void mapCellBounds(int &x0, int &x1, int &y0, int &y1);
 	void paintHitFeedback(RenderSurface *surf, int32 lerp_factor);
 	bool headAnchor(const Actor *a, int32 lerp_factor, int32 &gx, int32 &top);
 public:
