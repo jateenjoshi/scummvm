@@ -23,6 +23,12 @@
 #define FORBIDDEN_SYMBOL_EXCEPTION_getenv
 
 #include "ultima/ultima8/ultima8.h"
+#include "ultima/ultima8/gfx/palette.h"
+#include "ultima/ultima8/gfx/palette_manager.h"
+#include "ultima/ultima8/gfx/main_shape_archive.h"
+#include "ultima/ultima8/gfx/shape_frame.h"
+#include "ultima/ultima8/gfx/shape.h"
+#include "common/tokenizer.h"
 #include "ultima/ultima8/world/minimap.h"
 #include "ultima/ultima8/world/item_factory.h"
 #include "ultima/ultima8/gfx/inbetween_frames.h"
@@ -743,17 +749,46 @@ void Ultima8Engine::loadGeneratedLevel(const char *spec) {
 	int m = 0;
 	if (!av || sscanf(spec, "%d,%511s", &m, path) != 2)
 		return;
+	if (m < 0 || m > 255) {
+		warning("GEN: map %d doesn't exist - U8 has map slots 0-255 (60 is an empty one)", m);
+		return;
+	}
 	Common::File f;
 	if (!f.open(Common::FSNode(Common::Path(path, '/')))) {
 		warning("GEN: can't open %s", path);
 		return;
 	}
 	int placed = 0;
+	bool arrived = false;
 	while (!f.eos()) {
 		Common::String line = f.readLine();
 		int sh, fr, x, y, z;
 		if (sscanf(line.c_str(), "start %d %d %d", &x, &y, &z) == 3) {
+			const uint16 fromMap = av->getMapNum();
+			const Point3 from = av->getLocation();
 			av->teleport(m, x, y, z);
+			CurrentMap *cm = World::get_instance()->getCurrentMap();
+			if (cm->getNum() != (uint32)m) {
+				warning("GEN: couldn't switch to map %d", m);
+				return;
+			}
+			// Only build into an empty map, never on top of a real one.
+			bool occupied = false;
+			for (int cy = 0; cy < MAP_NUM_CHUNKS && !occupied; cy++)
+				for (int cx = 0; cx < MAP_NUM_CHUNKS && !occupied; cx++)
+					for (const Item *item : *cm->getItemList(cx, cy))
+						if (item->getObjId() >= 256) {   // anything but an NPC/the Avatar
+							occupied = true;
+							break;
+						}
+			if (occupied) {
+				warning("GEN: map %d isn't empty - pick an empty map slot (e.g. 60)", m);
+				av->teleport(fromMap, from.x, from.y, from.z);   // back where we were
+				return;
+			}
+			arrived = true;
+		} else if (!arrived) {
+			continue;   // no "start" line yet: nowhere to build
 		} else if (sscanf(line.c_str(), "%d %d %d %d %d", &sh, &fr, &x, &y, &z) == 5) {
 			Item *item = ItemFactory::createItem(sh, fr, 0, 0, 0, m, 0, true);
 			if (item) {
@@ -925,6 +960,48 @@ Common::Error Ultima8Engine::runGame() {
 			if (getenv("U8_GEN_MAP") && !_captureGenDone && now >= capStart) {
 				_captureGenDone = true;
 				loadGeneratedLevel(getenv("U8_GEN_MAP"));
+			}
+			if (getenv("U8_SHAPE_STATS") && now >= capStart) {
+				// Diagnostic: "s1,s2,..." - per frame: size, offsets, opaque pixels and
+				// the share of them that are near-black. Then quit.
+				Common::String list(getenv("U8_SHAPE_STATS"));
+				Palette *pal = PaletteManager::get_instance()->getPalette(PaletteManager::Pal_Game);
+				Common::Array<Common::String> toks;
+				for (const Common::String &tok : Common::StringTokenizer(list, ",").split()) {
+					int a = 0, b = 0;
+					if (sscanf(tok.c_str(), "%d-%d", &a, &b) == 2) {
+						for (int n = a; n <= b; n++)
+							toks.push_back(Common::String::format("%d", n));
+					} else {
+						toks.push_back(tok);
+					}
+				}
+				for (const Common::String &tok : toks) {
+					const Shape *sh = GameData::get_instance()->getMainShapes()->getShape(atoi(tok.c_str()));
+					if (!sh)
+						continue;
+					const ShapeInfo *si = GameData::get_instance()->getMainShapes()->getShapeInfo(atoi(tok.c_str()));
+					if (si)
+						debug("SHAPEINFO %s fp %u %u %u flags %04x family %u frames %u", tok.c_str(),
+						      si->_x * 32, si->_y * 32, si->_z * 8, si->_flags, si->_family, sh->frameCount());
+					for (uint fr = 0; fr < sh->frameCount(); fr++) {
+						const ShapeFrame *f = sh->getFrame(fr);
+						int opaque = 0, dark = 0;
+						for (int y = 0; y < f->_height; y++)
+							for (int x = 0; x < f->_width; x++) {
+								if (!f->hasPoint(x - f->_xoff, y - f->_yoff))
+									continue;
+								byte r, g, b;
+								pal->get(f->getPixel(x - f->_xoff, y - f->_yoff), r, g, b);
+								opaque++;
+								if (r + g + b < 40)
+									dark++;
+							}
+						debug("SHAPE %s frame %u size %dx%d off %d,%d opaque %d dark %d%%", tok.c_str(), fr,
+						      f->_width, f->_height, f->_xoff, f->_yoff, opaque, opaque ? dark * 100 / opaque : 0);
+					}
+				}
+				_isRunning = false;
 			}
 			if (getenv("U8_MAP_ITEMS") && now >= capStart) {
 				// Diagnostic: "map,x0,y0,x1,y1" - every item whose origin lies in the
