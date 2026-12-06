@@ -53,11 +53,20 @@ MiniMap::~MiniMap() {
 }
 
 void MiniMap::update(const CurrentMap &map) {
+	update(map, Common::Point(_surface.w / 2, _surface.h / 2), MAX(_surface.w, _surface.h));
+}
+
+void MiniMap::update(const CurrentMap &map, const Common::Point &centre, int radius) {
 	int mapChunkSize = map.getChunkSize();
+	const int x0 = MAX(0, centre.x - radius), x1 = MIN<int>(_surface.w - 1, centre.x + radius);
+	const int y0 = MAX(0, centre.y - radius), y1 = MIN<int>(_surface.h - 1, centre.y + radius);
 
 	// Draw into the map surface
-	for (int x = 0; x < _surface.w; x++) {
-		for (int y = 0; y < _surface.h; y++) {
+	for (int x = x0; x <= x1; x++) {
+		for (int y = y0; y <= y1; y++) {
+			const int ddx = x - centre.x, ddy = y - centre.y;
+			if (ddx * ddx + ddy * ddy > radius * radius)
+				continue;
 			uint32 val = _surface.getPixel(x, y);
 			if (val == KEY_COLOR) {
 				int cx = x / MINMAPGUMP_SCALE;

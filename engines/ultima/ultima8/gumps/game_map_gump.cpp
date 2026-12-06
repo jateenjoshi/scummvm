@@ -69,6 +69,9 @@ bool GameMapGump::_clickToMove = false;
 bool GameMapGump::_clickToAttack = false;
 bool GameMapGump::_clickToCast = false;
 bool GameMapGump::_showAutomap = false;
+bool GameMapGump::_fogEverywhere = false;
+bool GameMapGump::_fogActive = false;
+Point3 GameMapGump::_fogAvatar;
 bool GameMapGump::_showFootpads = false;
 int GameMapGump::_gridlines = 0;
 
@@ -273,6 +276,24 @@ void GameMapGump::PaintThis(RenderSurface *surf, int32 lerp_factor, bool scaled)
 
 	_displayList->BeginDisplayList(clipWindow, loc);
 
+	// Fog of war: NPCs out of the Avatar's sight aren't drawn at all.
+	_fogActive = false;
+	{
+		World *world = World::get_instance();
+		CurrentMap *map = world ? world->getCurrentMap() : nullptr;
+		if (map && mapHasFog(map->getNum())) {
+			for (const RenderItemSnapshot &ri : _snapshot._items) {
+				if (ri._objId == kMainActorId) {
+					_fogAvatar = Point3(lerp32(ri._lPrev.x, ri._lNext.x, lerp_factor),
+					                    lerp32(ri._lPrev.y, ri._lNext.y, lerp_factor),
+					                    lerp32(ri._lPrev.z, ri._lNext.z, lerp_factor));
+					_fogActive = true;
+					break;
+				}
+			}
+		}
+	}
+
 	for (const RenderItemSnapshot &ri : _snapshot._items) {
 		Point3 p(lerp32(ri._lPrev.x, ri._lNext.x, lerp_factor),
 		         lerp32(ri._lPrev.y, ri._lNext.y, lerp_factor),
@@ -293,6 +314,8 @@ void GameMapGump::PaintThis(RenderSurface *surf, int32 lerp_factor, bool scaled)
 					_displayList->SetAvatarInbetween(k, n, ri._ibNextAnim);
 			}
 		}
+		if (fogHidesActor(ri._objId, p))
+			continue;
 		_displayList->AddItem(p, ri._shape, frame, ri._flags, ri._extFlags, ri._objId);
 	}
 
@@ -329,6 +352,7 @@ void GameMapGump::PaintThis(RenderSurface *surf, int32 lerp_factor, bool scaled)
 	if (_hoverActorId)
 		_displayList->PaintHoverHighlight(surf, _hoverActorId, hoverOutlineColor(_hoverActorId));
 
+	paintFogOfWar(surf, lerp_factor);
 	paintHealthBars(surf, lerp_factor);
 	paintHitFeedback(surf, lerp_factor);
 	paintAutomap(surf);
@@ -380,6 +404,82 @@ void GameMapGump::mapCellBounds(int &x0, int &x1, int &y0, int &y1) {
 		cy0 = lo[1] * C; cy1 = hi[1] * C + C - 1;
 	}
 	x0 = cx0; x1 = cx1; y0 = cy0; y1 = cy1;
+}
+
+bool GameMapGump::fogHidesActor(uint16 objId, const Point3 &p) {
+	if (!_fogActive || objId == kMainActorId || objId >= 256 || !getActor(objId))
+		return false;
+	const int64 dx = p.x - _fogAvatar.x, dy = p.y - _fogAvatar.y;
+	return dx * dx + dy * dy > int64(FOG_SIGHT_RADIUS) * FOG_SIGHT_RADIUS;
+}
+
+// Diablo-style fog of war: the ground the Avatar has never seen is black, ground
+// seen before but out of sight now is dimmed, and the area around the Avatar is
+// clear. "Seen" is the explored-area map the automap shows (cells of 64x64
+// world units, recorded within FOG_SIGHT_RADIUS of the Avatar). Each screen
+// block is projected back onto the ground at the Avatar's height and its
+// darkness blended from the four nearest cells, so edges are soft.
+void GameMapGump::paintFogOfWar(RenderSurface *surf, int32 lerp_factor) {
+	World *world = World::get_instance();
+	CurrentMap *map = world ? world->getCurrentMap() : nullptr;
+	MainActor *av = getMainActor();
+	if (!map || !av || !mapHasFog(map->getNum()))
+		return;
+	MiniMapGump *mmg = dynamic_cast<MiniMapGump *>(Ultima8Engine::get_instance()->getDesktopGump()->FindGump<MiniMapGump>());
+	if (!mmg)
+		return;
+	const Graphics::Surface *ms = mmg->currentMiniMap()->getSurface();
+	const int cell = map->getChunkSize() / MINMAPGUMP_SCALE;
+
+	int32 agx, agy;
+	if (!GetLocationOfItem(av->getObjId(), agx, agy, lerp_factor))
+		return;
+	const Point3 a = av->getLerped();
+	Point3 c;
+	CameraProcess *cam = CameraProcess::GetCameraProcess();
+	c = cam ? cam->GetLerped(lerp_factor, true) : CameraProcess::GetCameraLocation();
+
+	// Darkness (0-255) of one cell: unexplored or explored-but-out-of-sight.
+	const int UNSEEN = 0xF4, REMEMBERED = 0x98;
+	auto cellFog = [&](int cx, int cy) -> int {
+		if (cx < 0 || cy < 0 || cx >= ms->w || cy >= ms->h)
+			return UNSEEN;
+		return ms->getPixel(cx, cy) == 255 ? UNSEEN : REMEMBERED;
+	};
+
+	const int B = 4; // screen block size
+	const int32 cu = c.x - c.y, cw = c.x + c.y;
+	for (int sy = _dims.top; sy < _dims.bottom; sy += B) {
+		for (int sx = _dims.left; sx < _dims.right; sx += B) {
+			const int px = sx + B / 2, py = sy + B / 2;
+			// screen -> world on the plane z = Avatar z
+			const int32 u = 4 * px + cu;
+			const int32 w = 8 * (py + a.z - c.z) + cw;
+			const int32 wx = (u + w) / 2, wy = (w - u) / 2;
+
+			// how much the Avatar sees this spot (1 = fully)
+			const float dx = float(wx - a.x), dy = float(wy - a.y);
+			const float d = sqrtf(dx * dx + dy * dy);
+			float sight = 1.0f;
+			if (d > FOG_SIGHT_RADIUS)
+				sight = 0.0f;
+			else if (d > FOG_SIGHT_CLEAR)
+				sight = 1.0f - (d - FOG_SIGHT_CLEAR) / float(FOG_SIGHT_RADIUS - FOG_SIGHT_CLEAR);
+			if (sight >= 1.0f)
+				continue;
+
+			// memory: bilinear over the four nearest cells
+			const float fx = float(wx) / cell - 0.5f, fy = float(wy) / cell - 0.5f;
+			const int ix = int(floorf(fx)), iy = int(floorf(fy));
+			const float tx = fx - ix, ty = fy - iy;
+			const float mem = (cellFog(ix, iy) * (1 - tx) + cellFog(ix + 1, iy) * tx) * (1 - ty)
+			                + (cellFog(ix, iy + 1) * (1 - tx) + cellFog(ix + 1, iy + 1) * tx) * ty;
+			const int alpha = int(mem * (1.0f - sight));
+			if (alpha <= 0)
+				continue;
+			surf->fillBlended(TEX32_PACK_RGBA(0, 0, 0, alpha), Common::Rect32(sx, sy, sx + B, sy + B));
+		}
+	}
 }
 
 // Diablo-style automap ('Tab'): the explored-area map (the same data the 'm'
@@ -560,6 +660,8 @@ void GameMapGump::paintHealthBars(RenderSurface *surf, int32 lerp_factor) {
 	for (const auto &ri : _snapshot._items) {
 		const Actor *a = getActor(ri._objId);
 		if (!a || ri._objId == kMainActorId || a->isDead() || a->hasFlags(Item::FLG_INVISIBLE))
+			continue;
+		if (fogHidesActor(ri._objId, a->getLocation()))
 			continue;
 		const bool hostile = isHostileToAvatar(a);
 		const uint16 full = a->getFullHP();

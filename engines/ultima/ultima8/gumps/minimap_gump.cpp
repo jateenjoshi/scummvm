@@ -81,7 +81,8 @@ void MiniMapGump::run() {
 	_ax = p.x;
 	_ay = p.y;
 
-	minimap->update(*currentmap);
+	// Only what the Avatar can see counts as explored (fog of war).
+	minimap->update(*currentmap, p, FOG_SIGHT_RADIUS / (mapChunkSize / MINMAPGUMP_SCALE));
 }
 
 MiniMap *MiniMapGump::currentMiniMap() {

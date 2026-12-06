@@ -21,6 +21,8 @@
 
 #include "ultima/ultima8/gumps/item_relative_gump.h"
 #include "ultima/ultima8/gumps/game_map_gump.h"
+#include "ultima/ultima8/gumps/bark_gump.h"
+#include "ultima/ultima8/world/actors/actor.h"
 #include "ultima/ultima8/world/container.h"
 #include "ultima/ultima8/world/get_object.h"
 
@@ -84,6 +86,12 @@ void ItemRelativeGump::MoveOnScreen() {
 // Paint the Gump (RenderSurface is relative to parent).
 // Calls PaintThis and PaintChildren
 void ItemRelativeGump::Paint(RenderSurface *surf, int32 lerp_factor, bool scaled) {
+	// Fog of war: no speech from NPCs the Avatar can't see.
+	if (dynamic_cast<BarkGump *>(this)) {
+		const Actor *a = getActor(_owner);
+		if (a && GameMapGump::fogHidesActor(_owner, a->getLocation()))
+			return;
+	}
 	GetItemLocation(lerp_factor);
 	Gump::Paint(surf, lerp_factor, scaled);
 }

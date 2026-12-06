@@ -121,6 +121,15 @@ public:
 		return _clickToCast;
 	}
 	// Diablo-style automap: the explored map drawn over the game view ('Tab').
+	//! Fog of war is not drawn on these maps (Tenebrae: 39-41, the docks: 3).
+	static bool mapHasFog(uint32 mapNum) { return _fogEverywhere || !((mapNum >= 39 && mapNum <= 41) || mapNum == 3); }
+	//! Diagnostic (capture mode U8_FOG_EVERYWHERE): fog Tenebrae too.
+	static bool _fogEverywhere;
+	//! True if the actor at p is out of the Avatar's sight under fog of war
+	//! (as of the last game-map paint).
+	static bool fogHidesActor(uint16 objId, const Point3 &p);
+	static bool _fogActive;
+	static Point3 _fogAvatar;
 	static void toggleAutomap() {
 		_showAutomap = !_showAutomap;
 	}
@@ -188,6 +197,7 @@ protected:
 	void paintCurrentSpell(RenderSurface *surf);
 	void paintAutomap(RenderSurface *surf);
 	static void mapCellBounds(int &x0, int &x1, int &y0, int &y1);
+	void paintFogOfWar(RenderSurface *surf, int32 lerp_factor);
 	void paintHitFeedback(RenderSurface *surf, int32 lerp_factor);
 	bool headAnchor(const Actor *a, int32 lerp_factor, int32 &gx, int32 &top);
 public:

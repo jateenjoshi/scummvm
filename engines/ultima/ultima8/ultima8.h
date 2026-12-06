@@ -143,6 +143,8 @@ private:
 	int _captureSeg = -1;
 	uint32 _captureLastHit = 0;
 	bool _captureCastDone = false;
+	int _captureTeleported = 0;
+	uint32 _captureLastMapLog = 0;
 	uint32 _captureRecastAt = 0;
 	int _captureRecastTgt = 0;
 

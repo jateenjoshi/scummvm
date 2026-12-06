@@ -842,6 +842,8 @@ Common::Error Ultima8Engine::runGame() {
 	_captureDir = capDir ? capDir : "";
 	// The replacement-sprite switch is remembered in the config ('l'), so set it explicitly.
 	if (capDir)
+		GameMapGump::_fogEverywhere = getenv("U8_FOG_EVERYWHERE") != nullptr;
+	if (capDir)
 		SpriteOverrides::setEnabled(getenv("U8_CAPTURE_ORIG") == nullptr);
 	const int capSegMs = getenv("U8_CAPTURE_SEG_MS") ? atoi(getenv("U8_CAPTURE_SEG_MS")) : 2500;
 	const int capSegs = getenv("U8_CAPTURE_SEGS") ? atoi(getenv("U8_CAPTURE_SEGS")) : 8;
@@ -871,6 +873,28 @@ Common::Error Ultima8Engine::runGame() {
 					      a->getStr(), a->getMaxHP(), a->isDead() ? 1 : 0, mi ? mi->_minHp : -1, mi ? mi->_maxHp : -1);
 				}
 				_isRunning = false;
+			}
+			if (getenv("U8_TELEPORT") && now >= capStart + 2500 * _captureTeleported) {
+				// "map,x,y,z[;map,x,y,z...]": one stop every 2.5s
+				Common::String all(getenv("U8_TELEPORT"));
+				Common::String stop;
+				int idx = 0;
+				for (uint i = 0, start = 0; i <= all.size(); i++) {
+					if (i == all.size() || all[i] == ';') {
+						if (idx++ == _captureTeleported)
+							stop = Common::String(all.c_str() + start, i - start);
+						start = i + 1;
+					}
+				}
+				int m = 0, x = 0, y = 0, z = 0;
+				if (!stop.empty() && sscanf(stop.c_str(), "%d,%d,%d,%d", &m, &x, &y, &z) == 4)
+					av->teleport(m, x, y, z);
+				_captureTeleported++;
+			}
+			if (now >= capStart && (now / 1000) != (_captureLastMapLog / 1000)) {
+				_captureLastMapLog = now;
+				debug("CAPTURE map %u avatar %d,%d,%d", World::get_instance()->getCurrentMap()->getNum(),
+				      av->getLocation().x, av->getLocation().y, av->getLocation().z);
 			}
 			if (getenv("U8_MINIMAP_TEST") && !_captureCastDone && now >= capStart + 300) { // show the minimap
 				_captureCastDone = true;
@@ -972,7 +996,13 @@ Common::Error Ultima8Engine::runGame() {
 						_captureLastPos = here;
 						_captureMovedAt = now;
 					}
-					if (seg != _captureSeg || now - _captureMovedAt > 200) {
+					if (getenv("U8_CAPTURE_WANDER")) {
+						// just turn at each segment; wherever he ends up stays
+						if (seg != _captureSeg) {
+							av->setDir(dir);
+							_captureSeg = seg;
+						}
+					} else if (seg != _captureSeg || now - _captureMovedAt > 200) {
 						av->move(_captureHome);
 						av->setDir(dir);
 						_captureSeg = seg;

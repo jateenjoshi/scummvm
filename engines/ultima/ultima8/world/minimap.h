@@ -37,6 +37,12 @@ class Item;
 
 #define MINMAPGUMP_SCALE 8
 
+// Fog of war: how far the Avatar sees (world units). Fully clear inside
+// FOG_SIGHT_CLEAR, fading to fogged at FOG_SIGHT_RADIUS; map cells within
+// FOG_SIGHT_RADIUS are recorded as explored.
+static const int FOG_SIGHT_CLEAR = 576;
+static const int FOG_SIGHT_RADIUS = 832;
+
 class MiniMap {
 private:
 	uint32 _mapNum;
@@ -51,6 +57,8 @@ public:
 	~MiniMap();
 
 	void update(const CurrentMap &map);
+	//! Record only the cells within radius cells of centre (what the Avatar can see).
+	void update(const CurrentMap &map, const Common::Point &centre, int radius);
 	Common::Point getItemLocation(const Item &item, unsigned int chunkSize);
 
 	uint32 getMapNum() const { return _mapNum; }
