@@ -71,6 +71,7 @@ bool GameMapGump::_clickToCast = false;
 bool GameMapGump::_showAutomap = false;
 bool GameMapGump::_fogEverywhere = false;
 bool GameMapGump::_seeThroughWalls = true;
+bool GameMapGump::_fogOff = false;
 bool GameMapGump::_fogActive = false;
 int32 GameMapGump::_fogAvatarX = 0;
 int32 GameMapGump::_fogAvatarY = 0;

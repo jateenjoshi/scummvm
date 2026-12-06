@@ -122,12 +122,14 @@ public:
 	}
 	// Diablo-style automap: the explored map drawn over the game view ('Tab').
 	//! Fog of war is not drawn on these maps (Tenebrae: 39-41, the docks: 3).
-	static bool mapHasFog(uint32 mapNum) { return _fogEverywhere || !((mapNum >= 39 && mapNum <= 41) || mapNum == 3); }
+	static bool mapHasFog(uint32 mapNum) { return !_fogOff && (_fogEverywhere || !((mapNum >= 39 && mapNum <= 41) || mapNum == 3)); }
 	//! Diagnostic (capture mode U8_FOG_EVERYWHERE): fog Tenebrae too.
 	static bool _fogEverywhere;
 	//! Diablo-style see-through walls: scenery in front of the Avatar is drawn
 	//! see-through. (Capture mode U8_SEE_THROUGH_OFF turns it off.)
 	static bool _seeThroughWalls;
+	//! Diagnostic (capture mode U8_FOG_OFF): no fog anywhere.
+	static bool _fogOff;
 	//! True if the actor at p is out of the Avatar's sight under fog of war
 	//! (as of the last game-map paint).
 	static bool fogHidesActor(uint16 objId, const Point3 &p);

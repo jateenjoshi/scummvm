@@ -144,6 +144,8 @@ private:
 	uint32 _captureLastHit = 0;
 	bool _captureCastDone = false;
 	int _captureTeleported = 0;
+	bool _captureGenDone = false;
+	uint32 _genAt = 0;
 	uint32 _captureLastMapLog = 0;
 	uint32 _captureRecastAt = 0;
 	int _captureRecastTgt = 0;
@@ -477,6 +479,7 @@ public:
 	void setCurrentSpell(int idx) { _currentSpell = idx; }
 	bool castCurrentSpell(uint16 target);
 	void ensureMiniMapGump();
+	void loadGeneratedLevel(const char *spec);
 	//! Minimum time between hotkey casts (Diablo-style cast recovery).
 	static const uint32 SPELL_COOLDOWN_MS = 600;
 	//! 0..1: how much of the cooldown is left (0 = ready).

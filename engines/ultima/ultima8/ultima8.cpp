@@ -23,6 +23,8 @@
 #define FORBIDDEN_SYMBOL_EXCEPTION_getenv
 
 #include "ultima/ultima8/ultima8.h"
+#include "ultima/ultima8/world/minimap.h"
+#include "ultima/ultima8/world/item_factory.h"
 #include "ultima/ultima8/gfx/inbetween_frames.h"
 #include "ultima/ultima8/gfx/sprite_overrides.h"
 
@@ -732,6 +734,37 @@ float Ultima8Engine::spellCooldownLeft() const {
 	return since >= SPELL_COOLDOWN_MS ? 0 : 1.0f - (float)since / SPELL_COOLDOWN_MS;
 }
 
+// Procedural levels (experimental): spec "map,file" - teleport the Avatar into
+// that (empty) map and build it from the file: a "start x y z" line, then one
+// "shape frame x y z" line per item.
+void Ultima8Engine::loadGeneratedLevel(const char *spec) {
+	MainActor *av = getMainActor();
+	char path[512] = {0};
+	int m = 0;
+	if (!av || sscanf(spec, "%d,%511s", &m, path) != 2)
+		return;
+	Common::File f;
+	if (!f.open(Common::FSNode(Common::Path(path, '/')))) {
+		warning("GEN: can't open %s", path);
+		return;
+	}
+	int placed = 0;
+	while (!f.eos()) {
+		Common::String line = f.readLine();
+		int sh, fr, x, y, z;
+		if (sscanf(line.c_str(), "start %d %d %d", &x, &y, &z) == 3) {
+			av->teleport(m, x, y, z);
+		} else if (sscanf(line.c_str(), "%d %d %d %d %d", &sh, &fr, &x, &y, &z) == 5) {
+			Item *item = ItemFactory::createItem(sh, fr, 0, 0, 0, m, 0, true);
+			if (item) {
+				item->move(x, y, z);
+				placed++;
+			}
+		}
+	}
+	debug("GEN placed %d items on map %d", placed, m);
+}
+
 void Ultima8Engine::ensureMiniMapGump() {
 	// The minimap gump records explored areas (and saves them) while it exists,
 	// even hidden - keep one around so the automap knows where you've been.
@@ -846,6 +879,8 @@ Common::Error Ultima8Engine::runGame() {
 	if (capDir)
 		GameMapGump::_seeThroughWalls = getenv("U8_SEE_THROUGH_OFF") == nullptr;
 	if (capDir)
+		GameMapGump::_fogOff = getenv("U8_FOG_OFF") != nullptr;
+	if (capDir)
 		SpriteOverrides::setEnabled(getenv("U8_CAPTURE_ORIG") == nullptr);
 	const int capSegMs = getenv("U8_CAPTURE_SEG_MS") ? atoi(getenv("U8_CAPTURE_SEG_MS")) : 2500;
 	const int capSegs = getenv("U8_CAPTURE_SEGS") ? atoi(getenv("U8_CAPTURE_SEGS")) : 8;
@@ -855,6 +890,17 @@ Common::Error Ultima8Engine::runGame() {
 	while (_isRunning) {
 		_inBetweenFrame = true;  // Will get set false if it's not an _inBetweenFrame
 
+		// Procedural levels (experimental): with U8_GEN_MAP="map,file" set, build
+		// that level and move the Avatar into it shortly after a game is loaded.
+		if (_captureDir.empty() && !_captureGenDone && getenv("U8_GEN_MAP") && getMainActor()) {
+			const uint32 t = g_system->getMillis();
+			if (!_genAt)
+				_genAt = t + 1000;
+			else if (t >= _genAt) {
+				_captureGenDone = true;
+				loadGeneratedLevel(getenv("U8_GEN_MAP"));
+			}
+		}
 		if (!_captureDir.empty() && getMainActor()) {
 			// Segment n runs facing 2n (of 16, i.e. the 8 sprite facings in turn).
 			// Each run cycle is started directly on the Avatar; when it ends he is
@@ -873,6 +919,72 @@ Common::Error Ultima8Engine::runGame() {
 					const MonsterInfo *mi = si ? si->_monsterInfo : nullptr;
 					debug("ACTOR %u shape %u hp %d str %d 2str %u dead %d monster %d-%d", id, a->getShape(), a->getHP(),
 					      a->getStr(), a->getMaxHP(), a->isDead() ? 1 : 0, mi ? mi->_minHp : -1, mi ? mi->_maxHp : -1);
+				}
+				_isRunning = false;
+			}
+			if (getenv("U8_GEN_MAP") && !_captureGenDone && now >= capStart) {
+				_captureGenDone = true;
+				loadGeneratedLevel(getenv("U8_GEN_MAP"));
+			}
+			if (getenv("U8_MAP_ITEMS") && now >= capStart) {
+				// Diagnostic: "map,x0,y0,x1,y1" - every item whose origin lies in the
+				// world rectangle: shape frame x y z, footpad (world units), shape
+				// flags, family, fixed?. Then quit.
+				int m = 0, x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+				if (sscanf(getenv("U8_MAP_ITEMS"), "%d,%d,%d,%d,%d", &m, &x0, &y0, &x1, &y1) == 5 &&
+				        World::get_instance()->switchMap(m)) {
+					CurrentMap *cm = World::get_instance()->getCurrentMap();
+					cm->setWholeMapFast();
+					for (int cy = 0; cy < MAP_NUM_CHUNKS; cy++)
+						for (int cx = 0; cx < MAP_NUM_CHUNKS; cx++)
+							for (const Item *item : *cm->getItemList(cx, cy)) {
+								const Point3 p = item->getLocation();
+								if (p.x < x0 || p.x >= x1 || p.y < y0 || p.y >= y1)
+									continue;
+								const ShapeInfo *si = item->getShapeInfo();
+								int32 fx = 0, fy = 0, fz = 0;
+								item->getFootpadWorld(fx, fy, fz);
+								debug("ITEM %u %u %d %d %d fp %d %d %d flags %04x fam %u fixed %d",
+								      item->getShape(), item->getFrame(), p.x, p.y, p.z, fx, fy, fz,
+								      si ? si->_flags : 0, si ? si->_family : 0, item->hasExtFlags(Item::EXT_FIXED) ? 1 : 0);
+							}
+				}
+				_isRunning = false;
+			}
+			if (getenv("U8_MAP_SURVEY") && now >= capStart) {
+				// Diagnostic: every map's item/shape statistics plus an overhead
+				// colour image (<capDir>/map_<n>.png), then quit. Nothing is saved.
+				World *w = World::get_instance();
+				for (uint32 m = 0; m < 256; m++) {
+					if (!w->switchMap(m))
+						continue;
+					CurrentMap *cm = w->getCurrentMap();
+					cm->setWholeMapFast();
+					Common::HashMap<uint32, uint32> shapes;
+					uint32 total = 0;
+					int cx0 = 99, cx1 = -1, cy0 = 99, cy1 = -1;
+					for (int cy = 0; cy < MAP_NUM_CHUNKS; cy++)
+						for (int cx = 0; cx < MAP_NUM_CHUNKS; cx++)
+							for (const Item *item : *cm->getItemList(cx, cy)) {
+								shapes[item->getShape()]++;
+								total++;
+								cx0 = MIN(cx0, cx); cx1 = MAX(cx1, cx);
+								cy0 = MIN(cy0, cy); cy1 = MAX(cy1, cy);
+							}
+					if (!total)
+						continue;
+					// top 12 shapes by count
+					Common::Array<Common::Pair<uint32, uint32> > top;
+					for (const auto &e : shapes)
+						top.push_back(Common::Pair<uint32, uint32>(e._value, e._key));
+					Common::sort(top.begin(), top.end(), [](const Common::Pair<uint32, uint32> &a, const Common::Pair<uint32, uint32> &b) { return a.first > b.first; });
+					Common::String line = Common::String::format("SURVEY map %u items %u shapes %u chunks x%d-%d y%d-%d top:", m, total, shapes.size(), cx0, cx1, cy0, cy1);
+					for (uint i = 0; i < top.size() && i < 12; i++)
+						line += Common::String::format(" %u(%u)", top[i].second, top[i].first);
+					debug("%s", line.c_str());
+					MiniMap mm(m);
+					mm.update(*cm);
+					mm.dump(Common::Path(_captureDir + Common::String::format("/map_%03u.png", m)));
 				}
 				_isRunning = false;
 			}
@@ -895,8 +1007,16 @@ Common::Error Ultima8Engine::runGame() {
 			}
 			if (now >= capStart && (now / 1000) != (_captureLastMapLog / 1000)) {
 				_captureLastMapLog = now;
-				debug("CAPTURE map %u avatar %d,%d,%d", World::get_instance()->getCurrentMap()->getNum(),
-				      av->getLocation().x, av->getLocation().y, av->getLocation().z);
+				const Point3 cam = CameraProcess::GetCameraLocation();
+				debug("CAPTURE map %u avatar %d,%d,%d fast %d cam %d,%d,%d", World::get_instance()->getCurrentMap()->getNum(),
+				      av->getLocation().x, av->getLocation().y, av->getLocation().z,
+				      av->hasFlags(Item::FLG_FASTAREA) ? 1 : 0, cam.x, cam.y, cam.z);
+				if (CameraProcess *cp = CameraProcess::GetCameraProcess()) {
+					const Item *roof = getItem(cp->findRoof(256));
+					if (roof)
+						debug("CAPTURE roof shape %u frame %u at %d,%d,%d", roof->getShape(), roof->getFrame(),
+						      roof->getLocation().x, roof->getLocation().y, roof->getLocation().z);
+				}
 			}
 			if (getenv("U8_MINIMAP_TEST") && !_captureCastDone && now >= capStart + 300) { // show the minimap
 				_captureCastDone = true;
