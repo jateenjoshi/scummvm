@@ -73,6 +73,10 @@ public:
 	}
 
 	// Finishes the display list and Paints
+	//! Diablo-style see-through walls: mark everything drawn in front of the
+	//! given item that overlaps it on screen, so it's painted see-through.
+	void FadeOccluders(uint16 itemNum);
+
 	void PaintDisplayList(RenderSurface *surf, bool item_highlight = false, bool showFootpads = false, int gridlines = 0);
 
 	// Paint an outline around the item with the given id (if currently in the

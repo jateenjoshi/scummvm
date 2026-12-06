@@ -183,6 +183,7 @@ void ItemSorter::AddItem(const Point3 &pt, uint32 shapeNum, uint32 frame_num, ui
 	}
 
 	si->_occluded = false;
+	si->_fade = false;
 	si->_order = -1;
 
 	// We will clear all the vector memory
@@ -275,6 +276,40 @@ void ItemSorter::AddItem(const Point3 &pt, uint32 shapeNum, uint32 frame_num, ui
 void ItemSorter::AddItem(const Item *add) {
 	AddItem(add->getLerped(), add->getShape(), add->getFrame(),
 			add->getFlags(), add->getExtFlags(), add->getObjId());
+}
+
+void ItemSorter::FadeOccluders(uint16 itemNum) {
+	SortItem *target = nullptr;
+	for (SortItem *si = _items; si != nullptr; si = si->_next) {
+		if (si->_itemNum == itemNum) {
+			target = si;
+			break;
+		}
+	}
+	if (!target)
+		return;
+	// A zone a little larger than the target, so the ground right around it
+	// shows too (Diablo-style cutaway rather than a target-shaped hole).
+	const int32 M = 64;
+	Box b = target->getBoxBounds();
+	b._x += M;
+	b._y += M;
+	b._xd += 2 * M;
+	b._yd += 2 * M;
+	b._zd += 32;
+	SortItem zone;
+	zone.setBoxBounds(b, _camSx, _camSy);
+	zone._sr.extend(target->_sr);
+	for (SortItem *si = _items; si != nullptr; si = si->_next) {
+		// Only scenery in front of it (drawn after it) and overlapping it on
+		// screen; never actors, so monsters stay solid.
+		if (si == target || si->_itemNum < 256)
+			continue;
+		if (si->_flat && si->_z <= target->_z)   // floor under its feet
+			continue;
+		if (si->overlap(zone) && target->below(*si))
+			si->_fade = true;
+	}
 }
 
 void ItemSorter::PaintDisplayList(RenderSurface *surf, bool item_highlight, bool showFootpads, int gridlines) {
@@ -460,6 +495,8 @@ bool ItemSorter::PaintSortItem(RenderSurface *surf, SortItem *si, bool showFootp
 			surf->PaintHighlight(si->_shape, si->_frame, si->_sxBot, si->_syBot, si->_trans, (si->_flags & Item::FLG_FLIPPED) != 0, TRANSPARENT_COLOR);
 		else if (si->_extFlags & Item::EXT_TRANSPARENT)
 			surf->PaintInvisible(si->_shape, si->_frame, si->_sxBot, si->_syBot, si->_trans, (si->_flags & Item::FLG_FLIPPED) != 0);
+		else if (si->_fade)   // see-through: in front of the Avatar
+			surf->PaintFaded(si->_shape, si->_frame, si->_sxBot, si->_syBot, si->_trans, (si->_flags & Item::FLG_FLIPPED) != 0, 40);
 		else if (si->_trans)
 			surf->PaintTranslucent(si->_shape, si->_frame, si->_sxBot, si->_syBot, (si->_flags & Item::FLG_FLIPPED) != 0);
 		else

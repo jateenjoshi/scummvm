@@ -49,7 +49,7 @@ struct SortItem {
 			_occl(false), _solid(false), _draw(false), _roof(false),
 			_noisy(false), _anim(false), _trans(false), _fixed(false),
 			_land(false), _occluded(false), _sprite(false),
-			_invitem(false) { }
+			_invitem(false), _fade(false) { }
 
 	SortItem                *_next;
 	SortItem                *_prev;
@@ -116,6 +116,7 @@ struct SortItem {
 	bool 	_invitem : 1;        // Crusader inventory item, should appear above other things
 
 	bool    _occluded : 1;       // Set true if occluded
+	bool    _fade : 1;           // Drawn see-through: it's in front of the Avatar
 
 	int32   _order;      // Rendering _order. -1 is not yet drawn
 

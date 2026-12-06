@@ -694,7 +694,7 @@ void inline paintBlendedLogic(uint8 *pixels, int32 pitch,
 							  const Common::Rect &clipWindow,
 							  const Graphics::PixelFormat &format,
 							  const ShapeFrame *frame, int32 x, int32 y,
-							  bool mirrored, bool invisible, uint32 highlight,
+							  bool mirrored, uint invisible, uint32 highlight,
 							  const uint32 *map, const uint32 *xform_map) {
 	const Graphics::Surface &src = frame->getSurface();
 	Common::Rect srcRect(0, 0, src.w, src.h);
@@ -835,9 +835,11 @@ void inline paintBlendedLogic(uint8 *pixels, int32 pitch,
 						format.colorToRGB(map[color], sr, sg, sb);
 					}
 
-					dr = (sr * 128 + dr * 128) >> 8;
-					dg = (sg * 128 + dg * 128) >> 8,
-					db = (sb * 128 + db * 128) >> 8;
+					// invisible = this shape's opacity (1-256; 128 = the game's
+					// own half-invisible look)
+					dr = (sr * invisible + dr * (256 - invisible)) >> 8;
+					dg = (sg * invisible + dg * (256 - invisible)) >> 8;
+					db = (sb * invisible + db * (256 - invisible)) >> 8;
 
 					*dstpix = static_cast<uintX>(format.RGBToColor(dr, dg, db));
 				}
@@ -1049,9 +1051,9 @@ void RenderSurface::PaintTranslucent(const Shape *s, uint32 framenum, int32 x, i
 	const uint32 *xform_map = s->getPalette()->_xform;
 
 	if (_surface->format.bytesPerPixel == 4)
-		paintBlendedLogic<uint32>(_pixels, _pitch, _clipWindow, _surface->format, frame, x, y, mirrored, false, 0, map, xform_map);
+		paintBlendedLogic<uint32>(_pixels, _pitch, _clipWindow, _surface->format, frame, x, y, mirrored, 0, 0, map, xform_map);
 	else if (_surface->format.bytesPerPixel == 2)
-		paintBlendedLogic<uint16>(_pixels, _pitch, _clipWindow, _surface->format, frame, x, y, mirrored, false, 0, map, xform_map);
+		paintBlendedLogic<uint16>(_pixels, _pitch, _clipWindow, _surface->format, frame, x, y, mirrored, 0, 0, map, xform_map);
 	else
 		error("PaintTranslucent not supported for surface format: %s", _surface->format.toString().c_str());
 }
@@ -1070,11 +1072,27 @@ void RenderSurface::PaintInvisible(const Shape *s, uint32 framenum, int32 x, int
 	const uint32 *xform_map = trans ? s->getPalette()->_xform : nullptr;
 
 	if (_surface->format.bytesPerPixel == 4)
-		paintBlendedLogic<uint32>(_pixels, _pitch, _clipWindow, _surface->format, frame, x, y, mirrored, true, 0, map, xform_map);
+		paintBlendedLogic<uint32>(_pixels, _pitch, _clipWindow, _surface->format, frame, x, y, mirrored, 128, 0, map, xform_map);
 	else if (_surface->format.bytesPerPixel == 2)
-		paintBlendedLogic<uint16>(_pixels, _pitch, _clipWindow, _surface->format, frame, x, y, mirrored, true, 0, map, xform_map);
+		paintBlendedLogic<uint16>(_pixels, _pitch, _clipWindow, _surface->format, frame, x, y, mirrored, 128, 0, map, xform_map);
 	else
 		error("PaintInvisible not supported for surface format: %s", _surface->format.toString().c_str());
+}
+
+// Paint a shape see-through at the given opacity (1-256).
+void RenderSurface::PaintFaded(const Shape *s, uint32 framenum, int32 x, int32 y, bool trans, bool mirrored, uint opacity) {
+	const ShapeFrame *frame = s->getFrame(framenum);
+	if (!frame || !s->getPalette())
+		return;
+
+	const uint32 *map = s->getPalette()->_native;
+	const uint32 *xform_map = trans ? s->getPalette()->_xform : nullptr;
+	opacity = CLIP<uint>(opacity, 1, 256);
+
+	if (_surface->format.bytesPerPixel == 4)
+		paintBlendedLogic<uint32>(_pixels, _pitch, _clipWindow, _surface->format, frame, x, y, mirrored, opacity, 0, map, xform_map);
+	else if (_surface->format.bytesPerPixel == 2)
+		paintBlendedLogic<uint16>(_pixels, _pitch, _clipWindow, _surface->format, frame, x, y, mirrored, opacity, 0, map, xform_map);
 }
 
 //
@@ -1091,9 +1109,9 @@ void RenderSurface::PaintHighlight(const Shape *s, uint32 framenum, int32 x, int
 	const uint32 *xform_map = trans ? s->getPalette()->_xform : nullptr;
 
 	if (_surface->format.bytesPerPixel == 4)
-		paintBlendedLogic<uint32>(_pixels, _pitch, _clipWindow, _surface->format, frame, x, y, mirrored, false, col32, map, xform_map);
+		paintBlendedLogic<uint32>(_pixels, _pitch, _clipWindow, _surface->format, frame, x, y, mirrored, 0, col32, map, xform_map);
 	else if (_surface->format.bytesPerPixel == 2)
-		paintBlendedLogic<uint16>(_pixels, _pitch, _clipWindow, _surface->format, frame, x, y, mirrored, false, col32, map, xform_map);
+		paintBlendedLogic<uint16>(_pixels, _pitch, _clipWindow, _surface->format, frame, x, y, mirrored, 0, col32, map, xform_map);
 	else
 		error("PaintHighlight not supported for surface format: %s", _surface->format.toString().c_str());
 }
@@ -1112,9 +1130,9 @@ void RenderSurface::PaintHighlightInvis(const Shape *s, uint32 framenum, int32 x
 	const uint32 *xform_map = trans ? s->getPalette()->_xform : nullptr;
 
 	if (_surface->format.bytesPerPixel == 4)
-		paintBlendedLogic<uint32>(_pixels, _pitch, _clipWindow, _surface->format, frame, x, y, mirrored, true, col32, map, xform_map);
+		paintBlendedLogic<uint32>(_pixels, _pitch, _clipWindow, _surface->format, frame, x, y, mirrored, 128, col32, map, xform_map);
 	else if (_surface->format.bytesPerPixel == 2)
-		paintBlendedLogic<uint16>(_pixels, _pitch, _clipWindow, _surface->format, frame, x, y, mirrored, true, col32, map, xform_map);
+		paintBlendedLogic<uint16>(_pixels, _pitch, _clipWindow, _surface->format, frame, x, y, mirrored, 128, col32, map, xform_map);
 	else
 		error("PaintHighlightInvis not supported for surface format: %s", _surface->format.toString().c_str());
 }

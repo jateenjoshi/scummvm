@@ -70,6 +70,7 @@ bool GameMapGump::_clickToAttack = false;
 bool GameMapGump::_clickToCast = false;
 bool GameMapGump::_showAutomap = false;
 bool GameMapGump::_fogEverywhere = false;
+bool GameMapGump::_seeThroughWalls = true;
 bool GameMapGump::_fogActive = false;
 int32 GameMapGump::_fogAvatarX = 0;
 int32 GameMapGump::_fogAvatarY = 0;
@@ -334,6 +335,8 @@ void GameMapGump::PaintThis(RenderSurface *surf, int32 lerp_factor, bool scaled)
 	}
 
 	uint32 tSorted = prof ? g_system->getMillis() : 0;
+	if (_seeThroughWalls)
+		_displayList->FadeOccluders(kMainActorId);
 	_displayList->PaintDisplayList(surf, _highlightItems, _showFootpads, gridlines);
 
 	if (prof) {

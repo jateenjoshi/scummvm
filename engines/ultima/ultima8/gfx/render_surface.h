@@ -156,6 +156,9 @@ public:
 	//! Paint an Invisible Shape
 	void PaintInvisible(const Shape *s, uint32 frame, int32 x, int32 y, bool trans, bool mirrored);
 
+	//! Paint a Shape see-through at the given opacity (1-256)
+	void PaintFaded(const Shape *s, uint32 frame, int32 x, int32 y, bool trans, bool mirrored, uint opacity);
+
 	//! Paint a Highlighted Shape of using the 32 Bit Colour col32 (0xAARRGGBB Alpha is blend level)
 	void PaintHighlight(const Shape *s, uint32 frame, int32 x, int32 y, bool trans, bool mirrored, uint32 col32);
 

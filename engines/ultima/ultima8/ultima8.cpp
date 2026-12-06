@@ -844,6 +844,8 @@ Common::Error Ultima8Engine::runGame() {
 	if (capDir)
 		GameMapGump::_fogEverywhere = getenv("U8_FOG_EVERYWHERE") != nullptr;
 	if (capDir)
+		GameMapGump::_seeThroughWalls = getenv("U8_SEE_THROUGH_OFF") == nullptr;
+	if (capDir)
 		SpriteOverrides::setEnabled(getenv("U8_CAPTURE_ORIG") == nullptr);
 	const int capSegMs = getenv("U8_CAPTURE_SEG_MS") ? atoi(getenv("U8_CAPTURE_SEG_MS")) : 2500;
 	const int capSegs = getenv("U8_CAPTURE_SEGS") ? atoi(getenv("U8_CAPTURE_SEGS")) : 8;

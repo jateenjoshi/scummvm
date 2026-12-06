@@ -125,6 +125,9 @@ public:
 	static bool mapHasFog(uint32 mapNum) { return _fogEverywhere || !((mapNum >= 39 && mapNum <= 41) || mapNum == 3); }
 	//! Diagnostic (capture mode U8_FOG_EVERYWHERE): fog Tenebrae too.
 	static bool _fogEverywhere;
+	//! Diablo-style see-through walls: scenery in front of the Avatar is drawn
+	//! see-through. (Capture mode U8_SEE_THROUGH_OFF turns it off.)
+	static bool _seeThroughWalls;
 	//! True if the actor at p is out of the Avatar's sight under fog of war
 	//! (as of the last game-map paint).
 	static bool fogHidesActor(uint16 objId, const Point3 &p);
