@@ -71,7 +71,8 @@ bool GameMapGump::_clickToCast = false;
 bool GameMapGump::_showAutomap = false;
 bool GameMapGump::_fogEverywhere = false;
 bool GameMapGump::_fogActive = false;
-Point3 GameMapGump::_fogAvatar;
+int32 GameMapGump::_fogAvatarX = 0;
+int32 GameMapGump::_fogAvatarY = 0;
 bool GameMapGump::_showFootpads = false;
 int GameMapGump::_gridlines = 0;
 
@@ -284,9 +285,8 @@ void GameMapGump::PaintThis(RenderSurface *surf, int32 lerp_factor, bool scaled)
 		if (map && mapHasFog(map->getNum())) {
 			for (const RenderItemSnapshot &ri : _snapshot._items) {
 				if (ri._objId == kMainActorId) {
-					_fogAvatar = Point3(lerp32(ri._lPrev.x, ri._lNext.x, lerp_factor),
-					                    lerp32(ri._lPrev.y, ri._lNext.y, lerp_factor),
-					                    lerp32(ri._lPrev.z, ri._lNext.z, lerp_factor));
+					_fogAvatarX = lerp32(ri._lPrev.x, ri._lNext.x, lerp_factor);
+					_fogAvatarY = lerp32(ri._lPrev.y, ri._lNext.y, lerp_factor);
 					_fogActive = true;
 					break;
 				}
@@ -409,7 +409,7 @@ void GameMapGump::mapCellBounds(int &x0, int &x1, int &y0, int &y1) {
 bool GameMapGump::fogHidesActor(uint16 objId, const Point3 &p) {
 	if (!_fogActive || objId == kMainActorId || objId >= 256 || !getActor(objId))
 		return false;
-	const int64 dx = p.x - _fogAvatar.x, dy = p.y - _fogAvatar.y;
+	const int64 dx = p.x - _fogAvatarX, dy = p.y - _fogAvatarY;
 	return dx * dx + dy * dy > int64(FOG_SIGHT_RADIUS) * FOG_SIGHT_RADIUS;
 }
 

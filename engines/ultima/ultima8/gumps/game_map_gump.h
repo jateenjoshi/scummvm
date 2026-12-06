@@ -129,7 +129,7 @@ public:
 	//! (as of the last game-map paint).
 	static bool fogHidesActor(uint16 objId, const Point3 &p);
 	static bool _fogActive;
-	static Point3 _fogAvatar;
+	static int32 _fogAvatarX, _fogAvatarY;
 	static void toggleAutomap() {
 		_showAutomap = !_showAutomap;
 	}
