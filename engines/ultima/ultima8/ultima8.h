@@ -146,6 +146,16 @@ private:
 	int _captureTeleported = 0;
 	bool _captureGenDone = false;
 	uint32 _genAt = 0;
+	// Generated level (experimental): its map and monster eggs
+	struct GenEgg {
+		uint16 _egg = 0;
+		uint16 _monster = 0;  // hatched monster, 0 = none (armed)
+		uint32 _shape = 0;
+		bool _spent = false;  // its monster was killed
+	};
+	Common::Array<GenEgg> _genEggs;
+	int _genMap = -1;
+	uint32 _genSpawnTick = 0;
 	uint32 _captureLastMapLog = 0;
 	uint32 _captureRecastAt = 0;
 	int _captureRecastTgt = 0;
@@ -480,6 +490,7 @@ public:
 	bool castCurrentSpell(uint16 target);
 	void ensureMiniMapGump();
 	void loadGeneratedLevel(const char *spec);
+	void runGenSpawner();
 	//! Minimum time between hotkey casts (Diablo-style cast recovery).
 	static const uint32 SPELL_COOLDOWN_MS = 600;
 	//! 0..1: how much of the cooldown is left (0 = ready).

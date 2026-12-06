@@ -31,6 +31,7 @@
 #include "common/tokenizer.h"
 #include "ultima/ultima8/world/minimap.h"
 #include "ultima/ultima8/world/item_factory.h"
+#include "ultima/ultima8/world/monster_egg.h"
 #include "ultima/ultima8/gfx/inbetween_frames.h"
 #include "ultima/ultima8/gfx/sprite_overrides.h"
 
@@ -789,15 +790,75 @@ void Ultima8Engine::loadGeneratedLevel(const char *spec) {
 			arrived = true;
 		} else if (!arrived) {
 			continue;   // no "start" line yet: nowhere to build
-		} else if (sscanf(line.c_str(), "%d %d %d %d %d", &sh, &fr, &x, &y, &z) == 5) {
-			Item *item = ItemFactory::createItem(sh, fr, 0, 0, 0, m, 0, true);
+		} else {
+			// "shape frame x y z [quality [mapnum]]" - monster eggs keep their
+			// monster shape in quality and their activity in mapnum
+			int q = 0, mn = m;
+			const int n = sscanf(line.c_str(), "%d %d %d %d %d %d %d", &sh, &fr, &x, &y, &z, &q, &mn);
+			if (n < 5)
+				continue;
+			Item *item = ItemFactory::createItem(sh, fr, q, 0, 0, n >= 7 ? mn : m, 0, true);
 			if (item) {
 				item->move(x, y, z);
 				placed++;
+				if (dynamic_cast<MonsterEgg *>(item)) {
+					GenEgg g;
+					g._egg = item->getObjId();
+					_genEggs.push_back(g);
+				}
 			}
 		}
 	}
-	debug("GEN placed %d items on map %d", placed, m);
+	_genMap = m;
+	debug("GEN placed %d items on map %d (%u monster eggs)", placed, m, _genEggs.size());
+}
+
+// Monsters on a generated level, Diablo-style: each monster egg hatches (U8's
+// own MonsterEgg::hatch - stats and AI from the game data) when the Avatar
+// comes within range. A monster that dies stays dead; one left alive despawns
+// when the Avatar moves away (U8's fast-area cleanup) and its egg re-arms, so
+// only monsters near the Avatar use one of the ~255 actor slots.
+void Ultima8Engine::runGenSpawner() {
+	if (_genMap < 0 || _genEggs.empty())
+		return;
+	MainActor *av = getMainActor();
+	CurrentMap *cm = World::get_instance()->getCurrentMap();
+	if (!av || av->isDead() || cm->getNum() != (uint32)_genMap)
+		return;
+	if (++_genSpawnTick % 10)      // a few times a second is plenty
+		return;
+	const Point3 a = av->getLocation();
+	const int32 R = 1000;           // hatch range (world units, ~8 tiles)
+	const int chunk = cm->getChunkSize();
+	for (GenEgg &g : _genEggs) {
+		if (g._spent)
+			continue;
+		if (g._monster) {
+			const Actor *mon = getActor(g._monster);
+			if (!mon || mon->getShape() != g._shape) {
+				g._monster = 0;          // despawned: re-arm
+			} else if (mon->isDead()) {
+				g._spent = true;         // killed: stays dead
+				debug(1, "GEN monster %u killed - egg %u spent", g._monster, g._egg);
+				continue;
+			} else {
+				continue;
+			}
+		}
+		MonsterEgg *egg = dynamic_cast<MonsterEgg *>(getItem(g._egg));
+		if (!egg)
+			continue;
+		const Point3 e = egg->getLocation();
+		const int64 dx = e.x - a.x, dy = e.y - a.y;
+		if (dx * dx + dy * dy > int64(R) * R || !cm->isChunkFast(e.x / chunk, e.y / chunk))
+			continue;
+		const uint16 id = egg->hatch();
+		if (id) {
+			g._monster = id;
+			g._shape = egg->getMonsterShape();
+			debug(1, "GEN hatched monster %u (shape %u) from egg %u", id, g._shape, g._egg);
+		}
+	}
 }
 
 void Ultima8Engine::ensureMiniMapGump() {
@@ -925,6 +986,7 @@ Common::Error Ultima8Engine::runGame() {
 	while (_isRunning) {
 		_inBetweenFrame = true;  // Will get set false if it's not an _inBetweenFrame
 
+		runGenSpawner();
 		// Procedural levels (experimental): with U8_GEN_MAP="map,file" set, build
 		// that level and move the Avatar into it shortly after a game is loaded.
 		if (_captureDir.empty() && !_captureGenDone && getenv("U8_GEN_MAP") && getMainActor()) {
@@ -1021,9 +1083,10 @@ Common::Error Ultima8Engine::runGame() {
 								const ShapeInfo *si = item->getShapeInfo();
 								int32 fx = 0, fy = 0, fz = 0;
 								item->getFootpadWorld(fx, fy, fz);
-								debug("ITEM %u %u %d %d %d fp %d %d %d flags %04x fam %u fixed %d",
+								debug("ITEM %u %u %d %d %d fp %d %d %d flags %04x fam %u fixed %d q %u mapnum %u npc %u",
 								      item->getShape(), item->getFrame(), p.x, p.y, p.z, fx, fy, fz,
-								      si ? si->_flags : 0, si ? si->_family : 0, item->hasExtFlags(Item::EXT_FIXED) ? 1 : 0);
+								      si ? si->_flags : 0, si ? si->_family : 0, item->hasExtFlags(Item::EXT_FIXED) ? 1 : 0,
+								      item->getQuality(), item->getMapNum(), item->getNpcNum());
 							}
 				}
 				_isRunning = false;
