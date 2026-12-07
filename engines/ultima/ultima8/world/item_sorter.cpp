@@ -35,6 +35,7 @@
 #include "ultima/ultima8/world/actors/weapon_overlay.h"
 #include "ultima/ultima8/world/actors/main_actor.h"
 #include "ultima/ultima8/world/get_object.h"
+#include "ultima/ultima8/world/current_map.h"
 // --
 
 #include "ultima/ultima8/world/sort_item.h"
@@ -307,6 +308,9 @@ void ItemSorter::FadeOccluders(uint16 itemNum) {
 			continue;
 		if (si->_flat && si->_z <= target->_z)   // floor under its feet
 			continue;
+		if (CurrentMap::_seaWalker && target->_itemNum == CurrentMap::_seaWalker &&
+		        (si->_itemNum == CurrentMap::_seaBoat || si->_z <= target->_z || _shapes->getShapeInfo(si->_shapeNum)->is_sea()))
+			continue;                                // (the boat it rows, the water and shore round it)
 		if (si->overlap(zone) && target->below(*si))
 			si->_fade = true;
 	}
@@ -489,6 +493,19 @@ bool ItemSorter::PaintSortItem(RenderSurface *surf, SortItem *si, bool showFootp
 
 	// Now paint us!
 	if (surf) {
+		// Boating: the Avatar in a boat (drawn sunk into the hull) is cut off at
+		// the gunwale, so it reads as seated
+		Common::Rect32 oldClip;
+		const bool seated = CurrentMap::_seaWalker && si->_itemNum == CurrentMap::_seaWalker;
+		const int32 sy0 = si->_syBot;
+		if (seated) {
+			oldClip = surf->getClippingRect();
+			Common::Rect32 clip = oldClip;
+			clip.bottom = MIN<int32>(clip.bottom, sy0 + 2);     // the gunwale: where its feet were
+			if (clip.bottom > clip.top)
+				surf->setClippingRect(clip);
+			si->_syBot += kBoatSink;                            // sunk into the hull
+		}
 		if (si->_extFlags & Item::EXT_HIGHLIGHT && si->_extFlags & Item::EXT_TRANSPARENT)
 			surf->PaintHighlightInvis(si->_shape, si->_frame, si->_sxBot, si->_syBot, si->_trans, (si->_flags & Item::FLG_FLIPPED) != 0, TRANSPARENT_COLOR);
 		if (si->_extFlags & Item::EXT_HIGHLIGHT)
@@ -501,6 +518,10 @@ bool ItemSorter::PaintSortItem(RenderSurface *surf, SortItem *si, bool showFootp
 			surf->PaintTranslucent(si->_shape, si->_frame, si->_sxBot, si->_syBot, (si->_flags & Item::FLG_FLIPPED) != 0);
 		else
 			surf->Paint(si->_shape, si->_frame, si->_sxBot, si->_syBot, (si->_flags & Item::FLG_FLIPPED) != 0);
+		if (seated) {
+			surf->setClippingRect(oldClip);
+			si->_syBot = sy0;
+		}
 
 		// Draw wire frame footpads
 		if (showFootpad) {

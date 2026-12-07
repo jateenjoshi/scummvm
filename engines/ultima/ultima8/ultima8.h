@@ -151,6 +151,7 @@ private:
 	int _captureWalks = 0;
 	bool _captureSaveDone = false;
 	bool _capturePlaceDone = false;
+	uint _captureUseNearDone = 0;
 	bool _captureKillDone = false;
 	uint32 _genAt = 0;
 	// Generated level (experimental): its map and monster eggs
@@ -181,7 +182,11 @@ private:
 	bool _villageRecallPending = false;  // "Village" picked in the Recall item's list
 	int _villageReturnMap = -1;      // where that Recall was used (the village's way out)
 	Point3 _villageReturn;
-	uint32 _villageSeed = 0;         // this game's village (0: not visited yet)
+	uint32 _villageSeed = 0;
+	uint16 _boatId = 0;
+	uint32 _boatMap = 0;
+	int32 _boatLastX = 0, _boatLastY = 0;
+	uint32 _boatLandT = 0;   // where the boat was last turned             // ... on this map              // the boat the Avatar is rowing (0: none)         // this game's village (0: not visited yet)
 	uint32 _genArrivedAt = 0;
 	int _genPortalNear = -1;         // the cave mouth the Avatar was last told about        // when the Avatar last changed level  // "Cave Dungeon" picked in the Recall item's list
 	uint32 _genTripSeed = 0;
@@ -535,6 +540,10 @@ public:
 	void runGenPortals();
 	bool dungeonAvailable() const;   // the Recall item can offer the cave dungeon
 	bool villageAvailable() const;   // ... and the village
+	uint32 useBoat(Item *boat);      // board a rowing boat / step out of it
+	void runBoating();
+	void haltAvatarMovement();
+	void endBoating();
 	void requestVillageRecall();
 	//! The current dungeon level's cave mouths (empty outside the dungeon), for the automap
 	const Common::Array<GenPortal> &genPortals() const { return _genPortals; }

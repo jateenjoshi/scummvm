@@ -33,6 +33,8 @@
 #include "ultima/ultima8/world/item_factory.h"
 #include "ultima/ultima8/world/monster_egg.h"
 #include "ultima/ultima8/world/cave_generator.h"
+#include "ultima/ultima8/misc/direction_util.h"
+#include "ultima/ultima8/world/actors/anim_action.h"
 #include "ultima/ultima8/world/village_generator.h"
 #include "ultima/ultima8/world/position_info.h"
 #include "ultima/ultima8/gfx/inbetween_frames.h"
@@ -1215,8 +1217,11 @@ void Ultima8Engine::runGenPortals() {
 // After a level change the Avatar stands still: no click-to-move path or held
 // mouse button carries it on (into the way back, two tiles ahead), and the
 // cave mouths only work again a moment later.
-void Ultima8Engine::haltAvatarAfterTransition() {
+// Stop whatever walk the Avatar is on (click-to-move, a held mouse button)
+void Ultima8Engine::haltAvatarMovement() {
 	MainActor *av = getMainActor();
+	if (av && getenv("U8_BOAT_TRACE"))
+		debug("HALT before:%s", Kernel::get_instance()->describeProcesses(av->getObjId()).c_str());
 	if (av)
 		Kernel::get_instance()->killProcesses(av->getObjId(), PathfinderProcess::PATHFINDER_PROC_TYPE, true);
 	if (AvatarMoverProcess *mover = getAvatarMoverProcess()) {
@@ -1224,6 +1229,17 @@ void Ultima8Engine::haltAvatarAfterTransition() {
 		mover->onMouseUp(Mouse::BUTTON_RIGHT);
 		mover->resetMovementFlags();
 	}
+	if (av && !av->isDead()) {
+		// (and the steps it had queued: a run carries on by itself otherwise)
+		av->killAllButFallAnims(false);
+		av->setLastAnim(Animation::stand);
+	}
+	if (av && getenv("U8_BOAT_TRACE"))
+		debug("HALT after:%s", Kernel::get_instance()->describeProcesses(av->getObjId()).c_str());
+}
+
+void Ultima8Engine::haltAvatarAfterTransition() {
+	haltAvatarMovement();
 	_genPortalArmed = false;
 	_genArrivedAt = g_system->getMillis();
 }
@@ -1430,6 +1446,204 @@ void Ultima8Engine::enterDungeonLevel(int depth, bool fromBelow) {
 	debug("GEN entered dungeon level %d", depth);
 }
 
+// ---------------------------------------------------------------- boating --
+// Boating (experimental). U8's rowing boats (shape 638) are props; here the
+// Avatar can row one: board it (double-click it, or step onto it), and while
+// in it the sea counts as ground for the Avatar alone (CurrentMap::_seaWalker)
+// and the boat keeps itself under the Avatar; stepping off onto the shore
+// leaves the boat moored there.
+static const uint32 kBoatShape = 638;
+
+// Is there sea under this point (any sea item whose footprint holds it)?
+static bool seaUnder(CurrentMap *cm, int32 x, int32 y) {
+	const int chunk = cm->getChunkSize();
+	for (int cy = y / chunk - 1; cy <= y / chunk + 1; cy++)
+		for (int cx = x / chunk - 1; cx <= x / chunk + 1; cx++) {
+			if (cx < 0 || cy < 0 || cx >= MAP_NUM_CHUNKS || cy >= MAP_NUM_CHUNKS)
+				continue;
+			for (const Item *item : *cm->getItemList(cx, cy)) {
+				const ShapeInfo *si = item->getShapeInfo();
+				if (!si || !si->is_sea())
+					continue;
+				const Box b = item->getWorldBox();
+				if (x > b._x - b._xd && x <= b._x && y > b._y - b._yd && y <= b._y)
+					return true;
+			}
+		}
+	return false;
+}
+
+uint32 Ultima8Engine::useBoat(Item *boat) {
+	MainActor *av = getMainActor();
+	if (!av || av->isDead())
+		return 0;
+	const Box bb = boat->getWorldBox();
+	const int32 bcx = bb._x - bb._xd / 2, bcy = bb._y - bb._yd / 2;
+	if (_boatId == boat->getObjId()) {
+		// already in it: step out onto the nearest dry ground
+		CurrentMap *cm = World::get_instance()->getCurrentMap();
+		CurrentMap::_seaWalker = 0;      // (judge the ground as on foot)
+		for (int r = 160; r <= 640; r += 48)
+			for (int a = 0; a < 16; a++) {
+				const int32 x = bcx + (int32)(r * cos(a * M_PI / 8)) + 32, y = bcy + (int32)(r * sin(a * M_PI / 8)) + 32;
+				for (int32 z = bb._z; z <= bb._z + 24; z += 8) {
+					const PositionInfo info = cm->getPositionInfo(x, y, z, av->getShape(), av->getObjId());
+					bool dry = true;     // (no water anywhere under the Avatar, nor just round it)
+					for (int dx = -96; dx <= 96 && dry; dx += 48)
+						for (int dy = -96; dy <= 96 && dry; dy += 48)
+							dry = !seaUnder(cm, x - 32 + dx, y - 32 + dy);
+					if (dry && info.valid && info.supported && info.land && !info.land->getShapeInfo()->is_sea()) {
+						debug("BOAT landing at %d,%d,%d on shape %u", x, y, z, info.land->getShape());
+						_boatLandT = g_system->getMillis();
+						endBoating();
+						haltAvatarMovement();      // (a walk begun afloat would take it back into the water)
+						av->move(x, y, z);
+						return 0;
+					}
+				}
+			}
+		CurrentMap::_seaWalker = av->getObjId();
+		av->bark("No place to land here.");
+		return 0;
+	}
+	const Point3 a = av->getCentre();
+	if (ABS(a.x - bcx) + ABS(a.y - bcy) > 360) {
+		av->bark("Thou art too far from the boat.");
+		return 0;
+	}
+	// push off: the boat goes into the nearest open water (all of it on sea),
+	// the Avatar in it
+	CurrentMap *cm = World::get_instance()->getCurrentMap();
+	auto afloat = [&](int32 cx, int32 cy) {
+		for (int dx = -1; dx <= 1; dx++)
+			for (int dy = -1; dy <= 1; dy++)
+				if (!seaUnder(cm, cx + dx * (bb._xd / 2 - 4), cy + dy * (bb._yd / 2 - 4)))
+					return false;
+		return true;
+	};
+	int32 lx = bcx, ly = bcy;
+	bool found = afloat(bcx, bcy);
+	for (int r = 32; r <= 512 && !found; r += 32)
+		for (int k = 0; k < 24 && !found; k++) {
+			const int32 x = bcx + (int32)(r * cos(k * M_PI / 12)), y = bcy + (int32)(r * sin(k * M_PI / 12));
+			if (afloat(x, y)) {
+				lx = x; ly = y; found = true;
+			}
+		}
+	if (!found) {
+		av->bark("The boat is too far from the water.");
+		return 0;
+	}
+	int32 waterZ = bb._z;
+	{
+		// the water's surface there
+		const int chunk = cm->getChunkSize();
+		for (int cy = ly / chunk - 1; cy <= ly / chunk + 1; cy++)
+			for (int cx = lx / chunk - 1; cx <= lx / chunk + 1; cx++) {
+				if (cx < 0 || cy < 0 || cx >= MAP_NUM_CHUNKS || cy >= MAP_NUM_CHUNKS)
+					continue;
+				for (const Item *item : *cm->getItemList(cx, cy)) {
+					if (!item->getShapeInfo()->is_sea())
+						continue;
+					const Box b = item->getWorldBox();
+					if (lx > b._x - b._xd && lx <= b._x && ly > b._y - b._yd && ly <= b._y)
+						waterZ = b._z + b._zd;
+				}
+			}
+	}
+	_boatId = boat->getObjId();
+	_boatMap = cm->getNum();
+	CurrentMap::_seaWalker = av->getObjId();
+	CurrentMap::_seaBoat = _boatId;
+	_boatLastX = lx;
+	_boatLastY = ly;
+	boat->move(lx + bb._xd / 2, ly + bb._yd / 2, waterZ);
+	haltAvatarMovement();
+	av->move(lx + 32, ly + 32, waterZ + bb._zd);        // into the boat
+	debug("BOAT boarded %u, launched at %d,%d,%d", _boatId, lx, ly, waterZ);
+	return 0;
+}
+
+void Ultima8Engine::endBoating() {
+	debug("BOAT left %u", _boatId);
+	_boatId = 0;
+	CurrentMap::_seaWalker = 0;
+	CurrentMap::_seaBoat = 0;
+}
+
+void Ultima8Engine::runBoating() {
+	MainActor *av = getMainActor();
+	if (!av)
+		return;
+	CurrentMap *cm = World::get_instance()->getCurrentMap();
+	const Point3 loc = av->getLocation();
+	if (!_boatId) {
+		if (getenv("U8_BOAT_TRACE") && _boatLandT && g_system->getMillis() - _boatLandT < 30000)
+			debug("BOAT trace after landing: avatar %d,%d,%d anim %d dir %d procs%s", loc.x, loc.y, loc.z, (int)av->getLastAnim(), (int)av->getDir(), Kernel::get_instance()->describeProcesses(av->getObjId()).c_str());
+		// standing in a boat (stepped onto it, or a saved game): boating again
+		const PositionInfo info = cm->getPositionInfo(loc.x, loc.y, loc.z, av->getShape(), av->getObjId());
+		if (info.land && info.land->getShape() == kBoatShape && seaUnder(cm, loc.x - 32, loc.y - 32)) {   // (afloat)
+			_boatId = info.land->getObjId();
+			_boatMap = cm->getNum();
+			CurrentMap::_seaWalker = av->getObjId();
+			CurrentMap::_seaBoat = _boatId;
+			_boatLastX = av->getCentre().x;
+			_boatLastY = av->getCentre().y;
+			debug("BOAT stepped into %u", _boatId);
+		}
+		return;
+	}
+	Item *boat = getItem(_boatId);
+	if (!boat || av->isDead() || _boatMap != cm->getNum()) {
+		debug("BOAT end: boat %p dead %d boatmap %d map %d avatar %d,%d,%d", (void *)boat, av->isDead(), boat ? (int)boat->getMapNum() : -1, cm->getNum(), av->getLocation().x, av->getLocation().y, av->getLocation().z);
+		endBoating();
+		return;
+	}
+	const Point3 c = av->getCentre();
+	Box bb = boat->getWorldBox();
+	if (getenv("U8_BOAT_TRACE")) {
+		static uint32 lastT = 0;
+		if (g_system->getMillis() - lastT >= 250) {
+			lastT = g_system->getMillis();
+			debug("BOAT trace avatar %d,%d,%d dir %d boat %d,%d flip %d", loc.x, loc.y, loc.z, (int)av->getDir(), boat->getLocation().x, boat->getLocation().y, boat->hasFlags(Item::FLG_FLIPPED) ? 1 : 0);
+		}
+	}
+	// the boat lies along the way the Avatar is going (judged from how it has
+	// moved: mostly along x or mostly along y; a diagonal keeps it as it was)
+	{
+		const int32 dx = c.x - _boatLastX, dy = c.y - _boatLastY;
+		if (ABS(dx) + ABS(dy) >= 96) {
+			int along = 0;                      // 1: x, 2: y
+			if (ABS(dx) > 2 * ABS(dy))
+				along = 1;
+			else if (ABS(dy) > 2 * ABS(dx))
+				along = 2;
+			if (along && (along == 1) != boat->hasFlags(Item::FLG_FLIPPED)) {
+				debug("BOAT turned along %c (moved %d,%d)", along == 1 ? 'x' : 'y', dx, dy);
+				if (along == 1)
+					boat->setFlag(Item::FLG_FLIPPED);
+				else
+					boat->clearFlag(Item::FLG_FLIPPED);
+				bb = boat->getWorldBox();
+			}
+			_boatLastX = c.x;
+			_boatLastY = c.y;
+		}
+	}
+	int32 waterZ = 0;
+	{
+		const PositionInfo info = cm->getPositionInfo(loc.x, loc.y, loc.z, av->getShape(), av->getObjId());
+		if (info.land && info.land->getShapeInfo()->is_sea())
+			waterZ = info.land->getLocation().z;
+		else
+			waterZ = bb._z;
+	}
+	const int32 nx = c.x + bb._xd / 2, ny = c.y + bb._yd / 2;
+	const Point3 bl = boat->getLocation();
+	if (bl.x != nx || bl.y != ny || bl.z != waterZ)
+		boat->move(nx, ny, waterZ);
+}
+
 void Ultima8Engine::ensureMiniMapGump() {
 	// The minimap gump records explored areas (and saves them) while it exists,
 	// even hidden - keep one around so the automap knows where you've been.
@@ -1557,6 +1771,7 @@ Common::Error Ultima8Engine::runGame() {
 
 		runGenSpawner();
 		runGenPortals();
+		runBoating();
 		// Procedural levels (experimental): with U8_GEN_MAP="map,file" set, build
 		// that level and move the Avatar into it shortly after a game is loaded.
 		if (_captureDir.empty() && !_captureGenDone && getenv("U8_GEN_MAP") && getMainActor()) {
@@ -1705,6 +1920,42 @@ Common::Error Ultima8Engine::runGame() {
 				if (sscanf(getenv("U8_HOLD"), "%d,%d,%d", &hx, &hy, &hz) == 3 && av->getLocation() != Point3(hx, hy, hz))
 					av->move(hx, hy, hz);
 			}
+			if (getenv("U8_USE_NEAR") && _captureUseNearDone < 8) {
+				// Diagnostic: "shape[,ms,ms...]" - use the nearest item of that shape on the
+				// map, as a double-click would, at each time (default 1500)
+				Common::Array<Common::String> parts;
+				Common::String spec(getenv("U8_USE_NEAR"));
+				for (Common::String::size_type p0 = 0; p0 <= spec.size();) {
+					Common::String::size_type p1 = spec.findFirstOf(',', p0);
+					if (p1 == Common::String::npos)
+						p1 = spec.size();
+					parts.push_back(spec.substr(p0, p1 - p0));
+					p0 = p1 + 1;
+				}
+				const uint idx = 1 + _captureUseNearDone;
+				const bool more = parts.size() > 1 ? idx < parts.size() : !_captureUseNearDone;
+				const uint32 when = parts.size() > 1 && more ? atoi(parts[idx].c_str()) : 1500;
+				if (more && now >= capStart + when) {
+				_captureUseNearDone++;
+				const uint32 shape = atoi(parts[0].c_str());
+				CurrentMap *cm = World::get_instance()->getCurrentMap();
+				Item *best = nullptr;
+				int32 bestD = 0x7FFFFFFF;
+				for (int cy = 0; cy < MAP_NUM_CHUNKS; cy++)
+					for (int cx = 0; cx < MAP_NUM_CHUNKS; cx++)
+						for (Item *item : *cm->getItemList(cx, cy))
+							if (item->getShape() == shape) {
+								const int32 d = ABS(item->getLocation().x - av->getLocation().x) + ABS(item->getLocation().y - av->getLocation().y);
+								if (d < bestD) { bestD = d; best = item; }
+							}
+				if (best) {
+					debug("USE NEAR: item %u (shape %u) at %d,%d,%d", best->getObjId(), shape, best->getLocation().x, best->getLocation().y, best->getLocation().z);
+					best->use();
+				} else {
+					debug("USE NEAR: no shape %u on this map", shape);
+				}
+				}
+			}
 			if (getenv("U8_ASK_PICK") && _captureUseDone && now >= capStart + 1500) {
 				// Diagnostic: pick the answer containing this text in an open Ask list
 				if (AskGump *ask = _desktopGump ? dynamic_cast<AskGump *>(_desktopGump->FindGump<AskGump>()) : nullptr) {
@@ -1743,12 +1994,34 @@ Common::Error Ultima8Engine::runGame() {
 				}
 				_isRunning = false;
 			}
+			if (getenv("U8_DUMP_ANIM") && now >= capStart) {
+				// Diagnostic: "shape,action[,action...]" - the frames of those animations by direction
+				Common::String spec(getenv("U8_DUMP_ANIM"));
+				int shape = atoi(spec.c_str());
+				for (Common::String::size_type p0 = spec.findFirstOf(','); p0 != Common::String::npos; p0 = spec.findFirstOf(',', p0 + 1)) {
+					const int action = atoi(spec.c_str() + p0 + 1);
+					const AnimAction *aa = GameData::get_instance()->getMainShapes()->getAnim(shape, action);
+					if (!aa) {
+						debug("ANIM %d/%d: none", shape, action);
+						continue;
+					}
+					for (int d = 0; d < 8; d++) {
+						Common::String fr;
+						for (uint i = 0; i < aa->getSize(); i++) {
+							const AnimFrame &f = aa->getFrame(Direction_FromUsecodeDir(d), i);
+							fr += Common::String::format(" %d%s", f._frame, f.is_flipped() ? "f" : "");
+						}
+						debug("ANIM %d/%d dir %d:%s", shape, action, d, fr.c_str());
+					}
+				}
+				quitGame();
+			}
 			if (getenv("U8_SHAPE_SHEET") && now >= capStart) {
 				// Diagnostic: "first,count,file[,frame]" - one frame of each shape on an
 				// 8-column grid of 160px cells (scaled down to fit), as a 24-bit BMP.
-				int first = 0, count = 64, fr = 0;
+				int first = 0, count = 64, fr = 0, start = 0;   // (start: with frame -1, the first frame shown)
 				char out[512] = {0};
-				if (sscanf(getenv("U8_SHAPE_SHEET"), "%d,%d,%511[^,],%d", &first, &count, out, &fr) >= 3) {
+				if (sscanf(getenv("U8_SHAPE_SHEET"), "%d,%d,%511[^,],%d,%d", &first, &count, out, &fr, &start) >= 3) {
 					const int C = 160, cols = 8, rows = (count + cols - 1) / cols;
 					const int W = C * cols, H = C * rows;
 					Common::Array<byte> img(W * H * 3, 40);
@@ -1765,9 +2038,9 @@ Common::Error Ultima8Engine::runGame() {
 						}
 						if (!sh || sh->frameCount() == 0)
 							continue;
-						if (fr < 0 && (uint)i >= sh->frameCount())
+						if (fr < 0 && (uint)(start + i) >= sh->frameCount())
 							continue;
-						const ShapeFrame *f = sh->getFrame(fr < 0 ? i : MIN<uint>(fr, sh->frameCount() - 1));
+						const ShapeFrame *f = sh->getFrame(fr < 0 ? start + i : MIN<uint>(fr, sh->frameCount() - 1));
 						const int s = MAX(1, (MAX(f->_width, f->_height) + C - 5) / (C - 4));
 						for (int y = 0; y < f->_height / s; y++)
 							for (int x = 0; x < f->_width / s; x++) {

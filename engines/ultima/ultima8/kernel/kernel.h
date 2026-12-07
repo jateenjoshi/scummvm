@@ -73,6 +73,8 @@ public:
 
 	// objid = 0 means any object, type = 6 means any type
 	uint32 getNumProcesses(ObjId objid, uint16 processtype);
+	//! Diagnostic: the (live) processes on this object, as "Class/type" names
+	Common::String describeProcesses(ObjId objid);
 
 	//! find a (any) process of the given objid, processtype
 	Process *findProcess(ObjId objid, uint16 processtype);

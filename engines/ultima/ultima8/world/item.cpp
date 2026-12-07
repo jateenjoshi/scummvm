@@ -19,6 +19,7 @@
  *
  */
 
+#define FORBIDDEN_SYMBOL_EXCEPTION_getenv
 #include "ultima/ultima.h"
 #include "ultima/ultima8/ultima8.h"
 #include "ultima/ultima8/usecode/usecode.h"
@@ -1515,6 +1516,8 @@ unsigned int Item::countNearby(uint32 shape, uint16 range) const {
 
 
 uint32 Item::callUsecodeEvent(uint32 event, const uint8 *args, int argsize) {
+	if (getenv("U8_LOG_EVENTS") && (_objId == 1 || getShape() == 638 || (getShapeInfo() && getShapeInfo()->is_sea() && (event == 5 || event == 6))))
+		debug("EVENT %u on %u (shape %u)", event, _objId, getShape());
 	uint32  class_id = _shape;
 
 	// Non-monster NPCs use _objId/_npcNum + 1024 (2048 in crusader)
@@ -1567,14 +1570,22 @@ uint32 Item::callUsecodeEvent_cachein() {                       // event 4
 	return callUsecodeEvent(4); // CONSTANT
 }
 
-uint32 Item::callUsecodeEvent_hit(uint16 hitter, int16 hitforce) { // event 5
+uint32 Item::callUsecodeEvent_hit(uint16 hitter, int16 hitforce) {
+	if (_objId == CurrentMap::_seaWalker) {
+		const Item *other = getItem(hitter);
+		if (other && other->getShapeInfo() && other->getShapeInfo()->is_sea())
+			return 0;
+	} // event 5
 	DynamicUCStack  arg_stack(4);
 	arg_stack.push2(hitforce);
 	arg_stack.push2(hitter);
 	return callUsecodeEvent(5, arg_stack.access(), 4);  // CONSTANT 5
 }
 
-uint32 Item::callUsecodeEvent_gotHit(uint16 hitter, int16 hitforce) { // event 6
+uint32 Item::callUsecodeEvent_gotHit(uint16 hitter, int16 hitforce) {
+	// Boating (experimental): the water doesn't drown the Avatar in a boat
+	if (hitter && hitter == CurrentMap::_seaWalker && getShapeInfo() && getShapeInfo()->is_sea())
+		return 0; // event 6
 	DynamicUCStack  arg_stack(4);
 	arg_stack.push2(hitforce);
 	arg_stack.push2(hitter);
@@ -1672,6 +1683,11 @@ uint32 Item::use() {
 			return 0;
 		}
 	}
+
+	// Boating (experimental): U8's boats are props (their usecode does nothing);
+	// double-clicking one boards it
+	if (GAME_IS_U8 && getShape() == 638 && !actor)
+		return Ultima8Engine::get_instance()->useBoat(this);
 
 	return callUsecodeEvent_use();
 }
@@ -2045,6 +2061,7 @@ void Item::clearGump() {
 }
 
 ProcId Item::bark(const Common::String &msg) {
+	debug(1, "BARK %u (shape %u): %s", getObjId(), getShape(), msg.c_str());
 	closeBark();
 
 	uint32 shapenum = getShape();

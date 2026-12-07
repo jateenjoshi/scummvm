@@ -47,6 +47,9 @@
 namespace Ultima {
 namespace Ultima8 {
 
+ObjId CurrentMap::_seaWalker = 0;
+ObjId CurrentMap::_seaBoat = 0;
+
 typedef Common::List<Item *> item_list;
 
 const int INT_MAX_VALUE = 0x7fffffff;
@@ -725,8 +728,8 @@ PositionInfo CurrentMap::getPositionInfo(const Box &target, const Box &start, ui
 
 				Box ib = item->getWorldBox();
 
-				// check overlap
-				if ((si->_flags & shapeflags & blockmask) &&
+				// check overlap (the boat doesn't block the Avatar rowing it)
+				if ((si->_flags & shapeflags & blockmask) && !(id && id == _seaWalker && item->getObjId() == _seaBoat) &&
 					target.overlaps(ib) && !start.overlaps(ib)) {
 					// overlapping an item. Invalid position
 #if 0
@@ -752,8 +755,10 @@ PositionInfo CurrentMap::getPositionInfo(const Box &target, const Box &start, ui
 
 				// check bottom center
 				if (ib.isBelow(midx, midy, target._z)) {
-					// check land
-					if (si->_flags & landmask && ib._z + ib._zd > landz) {
+					// check land (sea is land too for an actor in a boat)
+					// (for the Avatar in a boat only the water and the boat are: the shore is a wall)
+					const bool land = (id && id == _seaWalker) ? (si->is_sea() || item->getObjId() == _seaBoat) : (si->_flags & landmask) != 0;
+					if (land && ib._z + ib._zd > landz) {
 						info.land = item;
 						landz = ib._z + ib._zd;
 					}

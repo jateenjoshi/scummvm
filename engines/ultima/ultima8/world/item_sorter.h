@@ -51,6 +51,9 @@ class ItemSorter {
 	uint32      _avatarIbK, _avatarIbN, _avatarIbNextAnim;
 
 public:
+	//! Boating: how far the Avatar in a boat is drawn sunk into the hull (cut off there)
+	static const int32 kBoatSink = 22;
+
 	ItemSorter(int capacity);
 	~ItemSorter();
 

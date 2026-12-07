@@ -277,6 +277,14 @@ void Kernel::processTypes() {
 	}
 }
 
+Common::String Kernel::describeProcesses(ObjId objid) {
+	Common::String out;
+	for (const auto *p : _processes)
+		if (!p->is_terminated() && p->_itemNum == objid)
+			out += Common::String::format(" %s/%x", p->GetClassType()._className, p->_type);
+	return out;
+}
+
 uint32 Kernel::getNumProcesses(ObjId objid, uint16 processtype) {
 	uint32 count = 0;
 

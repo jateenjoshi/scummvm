@@ -45,6 +45,10 @@ class EggHatcherProcess;
 class CurrentMap {
 	friend class World;
 public:
+	//! Boating (experimental): this actor (the Avatar in a boat) may stand on sea as on land
+	static ObjId _seaWalker;
+	static ObjId _seaBoat;     //!< ... and the boat it is in (only these two are ground for it)
+
 	CurrentMap();
 	~CurrentMap();
 

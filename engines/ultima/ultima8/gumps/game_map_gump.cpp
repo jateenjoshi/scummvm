@@ -191,6 +191,16 @@ void GameMapGump::buildRenderSnapshot() {
 				// findPair picks in-betweens matching the frame's art (original or replacement)
 				if (inbetweens && InbetweenFrames::hasShape(ri._shape))
 					setupInbetween(item, ri);
+				// Boating (experimental): the Avatar in a boat is drawn standing (and
+				// ItemSorter draws it sunk into the hull, cut off at the gunwale), so
+				// it reads as seated - the Avatar has no sitting frames
+				if (CurrentMap::_seaWalker && item->getObjId() == CurrentMap::_seaWalker) {
+					if (const Actor *a = dynamic_cast<const Actor *>(item)) {
+						ri._frame = Direction_ToUsecodeDir(a->getDir()) & 7;     // the stand frames
+						ri._flags &= ~Item::FLG_FLIPPED;
+						ri._ibBase = 0;
+					}
+				}
 				_snapshot._items.push_back(ri);
 			}
 		}
