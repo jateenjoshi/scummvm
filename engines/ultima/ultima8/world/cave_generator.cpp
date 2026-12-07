@@ -19,6 +19,7 @@
  *
  */
 
+#include "common/debug.h"
 #include "common/hashmap.h"
 #include "common/queue.h"
 #include "common/str.h"
@@ -41,7 +42,7 @@ struct RoomKind {
 	int _packLo, _packHi;    // monster eggs per room
 };
 const RoomKind kKinds[] = {
-	{1, 1.8, 2.6, 1.7, 2.4, false, 0, 2},    // grotto: small pocket
+	{1, 2.6, 3.4, 2.4, 3.2, false, 0, 2},    // grotto: small pocket
 	{3, 3.0, 4.6, 2.8, 4.0, false, 2, 4},    // chamber
 	{3, 5.5, 9.0, 2.2, 3.2, false, 2, 4},    // hall: long, either way
 	{3, 6.0, 9.0, 5.0, 7.5, true, 3, 6},     // cavern: big, rock pillars inside
@@ -191,7 +192,7 @@ void CaveGenerator::carvePath(const Common::Array<double> &pts, double base) {
 		for (int k = 0; k < n; k++) {
 			const double t = (double)k / n;
 			const double r = base + 0.35 * sin(d * freq + ph);
-			tdisc(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, MAX(1.1, r));
+			tdisc(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, MAX(1.6, r));
 			d += L / n;
 		}
 	}
@@ -285,7 +286,7 @@ void CaveGenerator::layout() {
 	}
 	Common::Array<double> pts;
 	for (uint e = 0; e < ea.size(); e++) {
-		const double base = uniform(1.25, 1.75);   // tunnel radius in tiles
+		const double base = uniform(1.9, 2.4);     // tunnel radius in tiles (about 4-5 wide)
 		meander(_chambers[ea[e]]._cx, _chambers[ea[e]]._cy, _chambers[eb[e]]._cx, _chambers[eb[e]]._cy, 0.25, pts);
 		carvePath(pts, base);
 	}
@@ -297,8 +298,8 @@ void CaveGenerator::layout() {
 		if (!(ex > 5 && ex < _tw - 5 && ey > 5 && ey < _th - 5))
 			continue;
 		meander(c._cx, c._cy, ex, ey, 0.3, pts);
-		carvePath(pts, uniform(1.15, 1.4));
-		tdisc(ex, ey, uniform(1.8, 2.4));
+		carvePath(pts, uniform(1.7, 2.0));
+		tdisc(ex, ey, uniform(2.4, 3.0));
 	}
 	for (const Chamber &c : _chambers)
 		if (kKinds[c._kind]._pillars)
@@ -555,6 +556,13 @@ bool CaveGenerator::generate(CaveLevel &level) {
 		if (ABS(m._tx - up._tx) + ABS(m._ty - up._ty) > 6 &&
 		        (!down._ok || tileDist(m._tx, m._ty) > tileDist(down._tx, down._ty)))
 			down = m;
+	{
+		int maxDist = 0;
+		for (int i = 0; i < _w * _h; i++)
+			maxDist = MAX(maxDist, dist[i]);
+		debug(1, "CaveGenerator: %u mouth spots, way down at walking distance %d of %d", cands.size(),
+		      down._ok ? tileDist(down._tx, down._ty) : -1, maxDist);
+	}
 	const Mouth *mouths[2] = {&up, down._ok ? &down : nullptr};
 	for (const Mouth *m : mouths) {
 		if (!m)
