@@ -166,7 +166,7 @@ private:
 	uint32 _genSpawnTick = 0;
 	// Dungeon (experimental): generated cave levels; the Recall item leads to
 	// level 1, cave mouths up and down between levels
-	enum GenPortalKind { kPortalUp, kPortalDown };
+	enum GenPortalKind { kPortalUp, kPortalDown, kPortalExit };
 	struct GenPortal {
 		GenPortalKind _kind = kPortalUp;
 		Point3 _end;      // the end of the cave mouth: walking in here leaves
@@ -177,6 +177,9 @@ private:
 	int _genDepth = 0;               // dungeon level, 0 = not in the dungeon
 	bool _genPortalArmed = false;    // the Avatar left the mouth ends since arriving
 	bool _genRecallPending = false;
+	bool _villageRecallPending = false;  // "Village" picked in the Recall item's list
+	int _villageReturnMap = -1;      // where that Recall was used (the village's way out)
+	Point3 _villageReturn;
 	uint32 _genArrivedAt = 0;
 	int _genPortalNear = -1;         // the cave mouth the Avatar was last told about        // when the Avatar last changed level  // "Cave Dungeon" picked in the Recall item's list
 	uint32 _genTripSeed = 0;
@@ -529,12 +532,15 @@ public:
 	void runGenSpawner();
 	void runGenPortals();
 	bool dungeonAvailable() const;   // the Recall item can offer the cave dungeon
+	bool villageAvailable() const;   // ... and the village
+	void requestVillageRecall();
 	//! The current dungeon level's cave mouths (empty outside the dungeon), for the automap
 	const Common::Array<GenPortal> &genPortals() const { return _genPortals; }
 	bool genPortalsOnMap(uint32 map) const { return _genPortalMap == (int)map && _genDepth > 0; }
 	static bool genPortalGoesDown(const GenPortal &p) { return p._kind == kPortalDown; }
 	void requestDungeonRecall();
 	void enterDungeonLevel(int depth, bool fromBelow);
+	void enterVillage();
 	void addGenPortalMarker(const Item *item);
 	void haltAvatarAfterTransition();
 	//! Minimum time between hotkey casts (Diablo-style cast recovery).

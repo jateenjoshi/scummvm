@@ -122,7 +122,7 @@ public:
 	}
 	// Diablo-style automap: the explored map drawn over the game view ('Tab').
 	//! Fog of war is not drawn on these maps (Tenebrae: 39-41, the docks: 3).
-	static bool mapHasFog(uint32 mapNum) { return !_fogOff && (_fogEverywhere || !((mapNum >= 39 && mapNum <= 41) || mapNum == 3)); }
+	static bool mapHasFog(uint32 mapNum) { return !_fogOff && (_fogEverywhere || !((mapNum >= 39 && mapNum <= 41) || mapNum == 3 || mapNum == 61)); }   // (61: the generated village)
 	//! Diagnostic (capture mode U8_FOG_EVERYWHERE): fog Tenebrae too.
 	static bool _fogEverywhere;
 	//! Diablo-style see-through walls: scenery in front of the Avatar is drawn

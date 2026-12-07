@@ -140,6 +140,7 @@ namespace Ultima8 {
 // map slot. The Recall item takes the Avatar to level 1; cave mouths lead up
 // and down between levels.
 static const int kDungeonMap = 60;            // an empty map slot in U8's data
+static const int kVillageMap = 61;            // another, for the generated village
 static const uint32 kMarkerShape = 508;       // teleport egg, frame 1: an inert destination
 static const int32 kMouthTrigger = 64;        // the tunnel's end tile (128x128)
 // Earlier builds put pentagram entrances here; saved games may still have them
@@ -923,7 +924,16 @@ void Ultima8Engine::runGenSpawner() {
 // the end of the cave mouth leading up / down, and where the Avatar arrives
 // by each.
 void Ultima8Engine::addGenPortalMarker(const Item *item) {
-	if (item->getShape() != kMarkerShape || item->getFrame() != 1 || (item->getQuality() & 0xFC) != 0xF0)
+	if (item->getShape() != kMarkerShape || item->getFrame() != 1)
+		return;
+	if (item->getQuality() == 0xF4) {   // a way out of the village (each marker one)
+		GenPortal p;
+		p._kind = kPortalExit;
+		p._end = p._arrive = item->getLocation();
+		_genPortals.push_back(p);
+		return;
+	}
+	if ((item->getQuality() & 0xFC) != 0xF0)
 		return;
 	const uint q = item->getQuality() & 3;
 	const GenPortalKind kind = (q & 1) ? kPortalDown : kPortalUp;
@@ -949,6 +959,31 @@ bool Ultima8Engine::dungeonAvailable() const {
 
 void Ultima8Engine::requestDungeonRecall() {
 	_genRecallPending = true;
+}
+
+bool Ultima8Engine::villageAvailable() const {
+	const MainActor *av = getMainActor();
+	return getenv("U8_VILLAGE") && av && av->getMapNum() != kVillageMap;
+}
+
+void Ultima8Engine::requestVillageRecall() {
+	_villageRecallPending = true;
+}
+
+// The village (experimental, for now from the file U8_VILLAGE names): built in
+// its own map slot, the Avatar arriving where the main road comes in.
+void Ultima8Engine::enterVillage() {
+	const char *file = getenv("U8_VILLAGE");
+	if (!file)
+		return;
+	if (!loadGeneratedLevel(Common::String::format("%d,%s", kVillageMap, file).c_str(), true))
+		return;
+	GameMapGump::invalidateMapBounds();
+	haltAvatarAfterTransition();
+	_genPortalNear = -1;
+	if (MainActor *av = getMainActor())
+		av->bark("The village");
+	debug("GEN entered the village (%u ways out)", _genPortals.size());
 }
 
 // A new trip into the dungeon: new caves (one seed per trip, each level's layout
@@ -977,6 +1012,15 @@ void Ultima8Engine::runGenPortals() {
 	const int map = (int)cm->getNum();
 	applyPendingDungeonMaps();
 
+	if (_villageRecallPending) {
+		_villageRecallPending = false;
+		if (map != kVillageMap) {
+			_villageReturnMap = map;
+			_villageReturn = av->getLocation();
+			enterVillage();
+		}
+		return;
+	}
 	if (_genRecallPending) {
 		_genRecallPending = false;
 		if (map != kDungeonMap) {
@@ -995,6 +1039,13 @@ void Ultima8Engine::runGenPortals() {
 		if (map == kDungeonMap) {
 			// a level from a saved game
 			rescanDungeonLevel();
+		} else if (map == kVillageMap) {
+			// the village, from a saved game or come back to: its ways out
+			_genDepth = 0;
+			for (int cy = 0; cy < MAP_NUM_CHUNKS; cy++)
+				for (int cx = 0; cx < MAP_NUM_CHUNKS; cx++)
+					for (Item *item : *cm->getItemList(cx, cy))
+						addGenPortalMarker(item);
 		} else {
 			_genDepth = 0;
 			// pentagram entrances from earlier builds: gone
@@ -1025,7 +1076,9 @@ void Ultima8Engine::runGenPortals() {
 		_genPortalNear = near;
 		if (near >= 0) {
 			Common::String where;
-			if (_genPortals[near]._kind == kPortalDown)
+			if (_genPortals[near]._kind == kPortalExit)
+				where = "Out of the village";
+			else if (_genPortals[near]._kind == kPortalDown)
 				where = Common::String::format("Down to level %d", _genDepth + 1);
 			else if (_genDepth > 1)
 				where = Common::String::format("Up to level %d", _genDepth - 1);
@@ -1050,6 +1103,17 @@ void Ultima8Engine::runGenPortals() {
 		return;
 	_genPortalArmed = false;
 	const GenPortalKind kind = on->_kind;
+	if (kind == kPortalExit) {
+		// out of the village: back where the Recall was used
+		if (_villageReturnMap < 0) {   // (unknown after loading an old game)
+			_villageReturnMap = 40;
+			_villageReturn = Point3(16240, 15240, 48);   // central Tenebrae
+		}
+		debug("GEN leaving the village");
+		av->teleport(_villageReturnMap, _villageReturn.x, _villageReturn.y, _villageReturn.z);
+		haltAvatarAfterTransition();
+		return;
+	}
 	debug("GEN cave mouth %s at depth %d", kind == kPortalUp ? "up" : "down", _genDepth);
 	if (kind == kPortalDown) {
 		enterDungeonLevel(_genDepth + 1, false);
@@ -1154,7 +1218,7 @@ void Ultima8Engine::rescanDungeonLevel() {
 // The level itself is saved with the map like any other.
 void Ultima8Engine::saveDungeon(Common::WriteStream *ws) {
 	applyPendingDungeonMaps();
-	ws->writeUint32LE(1);   // format
+	ws->writeUint32LE(2);   // format (2: + the village's way back)
 	ws->writeUint32LE(_genTripSeed);
 	ws->writeSint32LE(_genDepth);
 	ws->writeSint32LE(_genReturnMap);
@@ -1164,6 +1228,10 @@ void Ultima8Engine::saveDungeon(Common::WriteStream *ws) {
 	ws->writeUint32LE(_genSpentEggs.size());
 	for (const auto &i : _genSpentEggs)
 		ws->writeUint32LE(i._key);
+	ws->writeSint32LE(_villageReturnMap);
+	ws->writeSint32LE(_villageReturn.x);
+	ws->writeSint32LE(_villageReturn.y);
+	ws->writeSint32LE(_villageReturn.z);
 	MiniMapGump *mmg = dynamic_cast<MiniMapGump *>(getDesktopGump()->FindGump<MiniMapGump>());
 	if (mmg)
 		mmg->saveLevels(ws);
@@ -1184,7 +1252,10 @@ void Ultima8Engine::loadDungeon(Common::ReadStream *rs, uint32 version) {
 	_genPortalArmed = false;
 	_genArrivedAt = g_system->getMillis();
 	_genRecallPending = false;
-	if (!rs || rs->readUint32LE() != 1)
+	_villageRecallPending = false;
+	_villageReturnMap = -1;
+	const uint32 format = rs ? rs->readUint32LE() : 0;
+	if (format != 1 && format != 2)
 		return;
 	_genTripSeed = rs->readUint32LE();
 	_genDepth = rs->readSint32LE();
@@ -1195,6 +1266,12 @@ void Ultima8Engine::loadDungeon(Common::ReadStream *rs, uint32 version) {
 	const uint32 spent = rs->readUint32LE();
 	for (uint32 i = 0; i < spent && !rs->eos(); i++)
 		_genSpentEggs[rs->readUint32LE()] = true;
+	if (format >= 2) {
+		_villageReturnMap = rs->readSint32LE();
+		_villageReturn.x = rs->readSint32LE();
+		_villageReturn.y = rs->readSint32LE();
+		_villageReturn.z = rs->readSint32LE();
+	}
 	// the other levels' explored areas go to the minimap gump once it's there
 	byte b[1024];
 	uint32 n;

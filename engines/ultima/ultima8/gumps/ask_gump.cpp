@@ -96,10 +96,14 @@ void AskGump::ChildNotify(Gump *child, uint32 message) {
 void AskGump::chooseAnswer(unsigned int i) {
 	UCMachine *uc = UCMachine::get_instance();
 	uint16 s = _answers->getStringIndex(i);
-	if (uc->getString(s) == DUNGEON_ANSWER) {
-		// our own entry in the Recall item's list: the usecode gets "Nowhere"
-		// (or its last answer) and the engine takes the Avatar to the dungeon
-		Ultima8Engine::get_instance()->requestDungeonRecall();
+	const bool dungeon = uc->getString(s) == DUNGEON_ANSWER, village = uc->getString(s) == VILLAGE_ANSWER;
+	if (dungeon || village) {
+		// our own entries in the Recall item's list: the usecode gets "Nowhere"
+		// (or its last answer) and the engine takes the Avatar there
+		if (dungeon)
+			Ultima8Engine::get_instance()->requestDungeonRecall();
+		else
+			Ultima8Engine::get_instance()->requestVillageRecall();
 		s = _answers->getStringIndex(_answers->getSize() - 1);
 		for (unsigned int j = 0; j < _answers->getSize(); ++j)
 			if (uc->getString(_answers->getStringIndex(j)).contains("Nowhere"))

@@ -60,6 +60,7 @@ public:
 	// the Avatar to the dungeon instead.
 	static const uint16 RECALL_CLASS = 833;
 	static constexpr const char *DUNGEON_ANSWER = "Cave Dungeon";
+	static constexpr const char *VILLAGE_ANSWER = "Village";
 
 private:
 	void chooseAnswer(unsigned int i);

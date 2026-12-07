@@ -3176,23 +3176,32 @@ uint32 Item::I_ask(const uint8 *args, unsigned int /*argsize*/) {
 	if (actor)
 		actor->closeBark();
 
-	// Dungeon (experimental): the Recall item's list of places also offers the
-	// cave dungeon, before "Nowhere" (AskGump handles picking it)
+	// Generated places (experimental): the Recall item's list of places also
+	// offers the cave dungeon and the village, before "Nowhere" (AskGump
+	// handles picking them)
 	const UCProcess *asker = dynamic_cast<UCProcess *>(Kernel::get_instance()->getRunningProcess());
-	if (GAME_IS_U8 && asker && asker->getClassId() == AskGump::RECALL_CLASS &&
-	        Ultima8Engine::get_instance()->dungeonAvailable() && answers->getSize()) {
+	if (GAME_IS_U8 && asker && asker->getClassId() == AskGump::RECALL_CLASS && answers->getSize()) {
+		Ultima8Engine *eng = Ultima8Engine::get_instance();
 		UCMachine *uc = UCMachine::get_instance();
-		const uint16 extra = uc->assignString(AskGump::DUNGEON_ANSWER);
-		UCList withDungeon(2);
-		for (unsigned int i = 0; i < answers->getSize(); ++i) {
-			if (i + 1 == answers->getSize())
-				withDungeon.appenduint16(extra);
-			withDungeon.appenduint16(answers->getStringIndex(i));
+		Common::Array<uint16> extra;
+		if (eng->villageAvailable())
+			extra.push_back(uc->assignString(AskGump::VILLAGE_ANSWER));
+		if (eng->dungeonAvailable())
+			extra.push_back(uc->assignString(AskGump::DUNGEON_ANSWER));
+		if (!extra.empty()) {
+			UCList withPlaces(2);
+			for (unsigned int i = 0; i < answers->getSize(); ++i) {
+				if (i + 1 == answers->getSize())
+					for (uint16 e : extra)
+						withPlaces.appenduint16(e);
+				withPlaces.appenduint16(answers->getStringIndex(i));
+			}
+			Gump *gump = new AskGump(1, &withPlaces);   // copies the strings
+			gump->InitGump(0);
+			for (uint16 e : extra)
+				uc->freeString(e);
+			return gump->GetNotifyProcess()->getPid();
 		}
-		Gump *gump = new AskGump(1, &withDungeon);   // copies the strings
-		gump->InitGump(0);
-		uc->freeString(extra);
-		return gump->GetNotifyProcess()->getPid();
 	}
 
 	// Use AskGump
