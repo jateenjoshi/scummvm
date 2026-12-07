@@ -170,6 +170,10 @@ SavegameReader::State SavegameReader::isValid() const {
 	return SAVE_VALID;
 }
 
+bool SavegameReader::hasDataSource(const Common::Path &name) const {
+	return _archive && _archive->hasFile(name);
+}
+
 Common::SeekableReadStream *SavegameReader::getDataSource(const Common::Path &name) {
 	assert(_archive);
 

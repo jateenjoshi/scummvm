@@ -53,6 +53,8 @@ public:
 	 * Get an entry/section within the save
 	 */
 	Common::SeekableReadStream *getDataSource(const Common::Path &name);
+	//! Whether the savegame has that entry (getDataSource asserts it does)
+	bool hasDataSource(const Common::Path &name) const;
 };
 
 class SavegameWriter {

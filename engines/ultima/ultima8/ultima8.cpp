@@ -38,6 +38,7 @@
 #include "ultima/ultima8/gfx/sprite_overrides.h"
 
 #include "common/file.h"
+#include "common/memstream.h"
 #include "image/bmp.h"
 #include "image/png.h"
 #include "ultima/ultima8/kernel/kernel.h"
@@ -974,6 +975,7 @@ void Ultima8Engine::runGenPortals() {
 		return;
 	CurrentMap *cm = World::get_instance()->getCurrentMap();
 	const int map = (int)cm->getNum();
+	applyPendingDungeonMaps();
 
 	if (_genRecallPending) {
 		_genRecallPending = false;
@@ -991,21 +993,8 @@ void Ultima8Engine::runGenPortals() {
 		_genPortals.clear();
 		_genPortalMap = map;
 		if (map == kDungeonMap) {
-			// a level from a saved game: find its ways out and its monster eggs
-			if (!_genDepth)
-				_genDepth = 1;
-			_genMap = map;
-			const bool eggs = _genEggs.empty();
-			for (int cy = 0; cy < MAP_NUM_CHUNKS; cy++)
-				for (int cx = 0; cx < MAP_NUM_CHUNKS; cx++)
-					for (Item *item : *cm->getItemList(cx, cy)) {
-						addGenPortalMarker(item);
-						if (eggs && dynamic_cast<MonsterEgg *>(item)) {
-							GenEgg g;
-							g._egg = item->getObjId();
-							_genEggs.push_back(g);
-						}
-					}
+			// a level from a saved game
+			rescanDungeonLevel();
 		} else {
 			_genDepth = 0;
 			// pentagram entrances from earlier builds: gone
@@ -1099,6 +1088,134 @@ void Ultima8Engine::haltAvatarAfterTransition() {
 	_genArrivedAt = g_system->getMillis();
 }
 
+// This trip's layout of dungeon level 'depth' (a layout with no room for its
+// ways in and out is skipped for the next seed)
+bool Ultima8Engine::generateDungeonLevel(int depth, CaveLevel &level) const {
+	uint32 seed = _genTripSeed * 2654435761u + (uint32)depth * 0x9E3779B9u;
+	for (int tries = 0; tries < 20; tries++, seed += 7919) {
+		CaveGenerator gen(seed, depth);
+		if (gen.generate(level))
+			return true;
+	}
+	return false;
+}
+
+// A dungeon level we arrived on without building it (a loaded game): find its
+// ways out and its monster eggs. Which egg is which (for monsters killed on it
+// staying dead) comes from generating its layout again and matching places.
+// Monsters that were about are cleared - their eggs hatch them again.
+void Ultima8Engine::rescanDungeonLevel() {
+	CurrentMap *cm = World::get_instance()->getCurrentMap();
+	if (!_genDepth)
+		_genDepth = 1;
+	_genMap = cm->getNum();
+	_genEggs.clear();
+	_genPortals.clear();
+	Common::HashMap<uint64, uint16> eggIndex;
+	CaveLevel level;
+	if (_genTripSeed && !getenv("U8_DUNGEON") && generateDungeonLevel(_genDepth, level)) {
+		uint16 idx = 0;
+		for (const CaveItem &it : level._items)
+			if (it._shape == 500)
+				eggIndex[((uint64)(uint32)it._x << 32) | (uint32)it._y] = idx++;
+	}
+	Common::Array<Item *> monsters;
+	for (int cy = 0; cy < MAP_NUM_CHUNKS; cy++)
+		for (int cx = 0; cx < MAP_NUM_CHUNKS; cx++)
+			for (Item *item : *cm->getItemList(cx, cy)) {
+				addGenPortalMarker(item);
+				if (dynamic_cast<MonsterEgg *>(item)) {
+					const Point3 p = item->getLocation();
+					GenEgg g;
+					g._egg = item->getObjId();
+					const uint64 key = ((uint64)(uint32)p.x << 32) | (uint32)p.y;
+					if (eggIndex.contains(key)) {
+						g._index = eggIndex[key];
+						g._spent = _genSpentEggs.contains(((uint32)_genDepth << 16) | g._index);
+					}
+					_genEggs.push_back(g);
+				} else if (item->getObjId() != kMainActorId && dynamic_cast<Actor *>(item)) {
+					monsters.push_back(item);
+				}
+			}
+	for (Item *m : monsters)
+		m->destroy();
+	uint spent = 0, known = 0;
+	for (const GenEgg &g : _genEggs) {
+		spent += g._spent;
+		known += g._index != 0xFFFF;
+	}
+	debug("GEN dungeon level %d picked up again: %u eggs (%u matched, %u killed), %u ways out", _genDepth, _genEggs.size(),
+	      known, spent, _genPortals.size());
+}
+
+// Saved games: the dungeon trip (its seed, the level the Avatar is on, where
+// the Recall was used, monsters killed) and the other levels' explored areas.
+// The level itself is saved with the map like any other.
+void Ultima8Engine::saveDungeon(Common::WriteStream *ws) {
+	applyPendingDungeonMaps();
+	ws->writeUint32LE(1);   // format
+	ws->writeUint32LE(_genTripSeed);
+	ws->writeSint32LE(_genDepth);
+	ws->writeSint32LE(_genReturnMap);
+	ws->writeSint32LE(_genReturn.x);
+	ws->writeSint32LE(_genReturn.y);
+	ws->writeSint32LE(_genReturn.z);
+	ws->writeUint32LE(_genSpentEggs.size());
+	for (const auto &i : _genSpentEggs)
+		ws->writeUint32LE(i._key);
+	MiniMapGump *mmg = dynamic_cast<MiniMapGump *>(getDesktopGump()->FindGump<MiniMapGump>());
+	if (mmg)
+		mmg->saveLevels(ws);
+	else
+		ws->writeUint32LE(0);
+}
+
+void Ultima8Engine::loadDungeon(Common::ReadStream *rs, uint32 version) {
+	_genTripSeed = 0;
+	_genDepth = 0;
+	_genReturnMap = -1;
+	_genSpentEggs.clear();
+	_genPendingMaps.clear();
+	_genEggs.clear();
+	_genPortals.clear();
+	_genPortalMap = -1;      // find the level's ways out and eggs again
+	_genMap = -1;
+	_genPortalArmed = false;
+	_genArrivedAt = g_system->getMillis();
+	_genRecallPending = false;
+	if (!rs || rs->readUint32LE() != 1)
+		return;
+	_genTripSeed = rs->readUint32LE();
+	_genDepth = rs->readSint32LE();
+	_genReturnMap = rs->readSint32LE();
+	_genReturn.x = rs->readSint32LE();
+	_genReturn.y = rs->readSint32LE();
+	_genReturn.z = rs->readSint32LE();
+	const uint32 spent = rs->readUint32LE();
+	for (uint32 i = 0; i < spent && !rs->eos(); i++)
+		_genSpentEggs[rs->readUint32LE()] = true;
+	// the other levels' explored areas go to the minimap gump once it's there
+	byte b[1024];
+	uint32 n;
+	while ((n = rs->read(b, sizeof(b))) > 0)
+		for (uint32 i = 0; i < n; i++)
+			_genPendingMaps.push_back(b[i]);
+	_genPendingVersion = version;
+	debug("GEN loaded dungeon state: trip seed %u, level %d, %u monsters killed", _genTripSeed, _genDepth, spent);
+}
+
+void Ultima8Engine::applyPendingDungeonMaps() {
+	if (_genPendingMaps.empty())
+		return;
+	MiniMapGump *mmg = dynamic_cast<MiniMapGump *>(getDesktopGump()->FindGump<MiniMapGump>());
+	if (!mmg)
+		return;
+	Common::MemoryReadStream ms(_genPendingMaps.data(), _genPendingMaps.size());
+	mmg->loadLevels(&ms, _genPendingVersion, kDungeonMap);
+	_genPendingMaps.clear();
+}
+
 // Build dungeon level 'depth' (deeper than the files go: the last one again)
 // and put the Avatar in front of its way up - or, coming back up from below,
 // in front of its way down.
@@ -1127,14 +1244,9 @@ void Ultima8Engine::enterDungeonLevel(int depth, bool fromBelow) {
 			startDungeonTrip();
 		CaveLevel level;
 		const uint32 t0 = g_system->getMillis();
-		uint32 seed = _genTripSeed * 2654435761u + (uint32)depth * 0x9E3779B9u;
-		for (int tries = 0; tries < 20 && !built; tries++, seed += 7919) {
-			CaveGenerator gen(seed, depth);
-			if (gen.generate(level)) {
-				debug("GEN generated level %d (seed %u, %u items) in %u ms", depth, seed, level._items.size(), g_system->getMillis() - t0);
-				built = buildGeneratedLevel(kDungeonMap, level, true, depth);
-				break;
-			}
+		if (generateDungeonLevel(depth, level)) {
+			debug("GEN generated level %d (%u items) in %u ms", depth, level._items.size(), g_system->getMillis() - t0);
+			built = buildGeneratedLevel(kDungeonMap, level, true, depth);
 		}
 	}
 	if (!built)
@@ -1353,6 +1465,15 @@ Common::Error Ultima8Engine::runGame() {
 					_captureWalks++;
 					_kernel->addProcess(new PathfinderProcess(av, Point3(wx, wy, av->getLocation().z), true, true));
 					debug("WALK to %d,%d", wx, wy);
+				}
+			}
+			if (getenv("U8_SAVE_AT") && !_captureSaveDone) {
+				// Diagnostic: "ms,slot" - save the game then (use a private savepath!)
+				int ms = 0, slot = 0;
+				if (sscanf(getenv("U8_SAVE_AT"), "%d,%d", &ms, &slot) == 2 && now >= capStart + (uint32)ms) {
+					_captureSaveDone = true;
+					const Common::Error err = saveGameState(slot, "dungeon test");
+					debug("SAVE slot %d: %s", slot, err.getCode() == Common::kNoError ? "ok" : err.getDesc().c_str());
 				}
 			}
 			if (getenv("U8_GEN_DEPTH") && !_captureGenDone && now >= capStart) {
@@ -2638,6 +2759,10 @@ Common::Error Ultima8Engine::saveGameStream(Common::WriteStream *stream, bool is
 	sgw->writeFile("APP", &buf);
 	buf.seek(0);
 
+	saveDungeon(&buf);
+	sgw->writeFile("DUNGEON", &buf);
+	buf.seek(0);
+
 	sgw->finish();
 
 	delete sgw;
@@ -2966,6 +3091,11 @@ Common::Error Ultima8Engine::loadGameStream(Common::SeekableReadStream *stream) 
 	totalok &= ok;
 	debug(1, "MAPS: %s", (ok ? "ok" : "failed"));
 	if (!ok) message += "MAPS: failed\n";
+	delete ds;
+
+	// The cave dungeon (absent in older saves: not in the dungeon)
+	ds = sg->hasDataSource("DUNGEON") ? sg->getDataSource("DUNGEON") : nullptr;
+	loadDungeon(ds, version);
 	delete ds;
 
 	// Reset mouse cursor

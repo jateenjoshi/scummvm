@@ -63,6 +63,29 @@ void MiniMapGump::clearLevels() {
 	_levelMaps.clear();
 }
 
+void MiniMapGump::saveLevels(Common::WriteStream *ws) const {
+	ws->writeUint32LE(_levelMaps.size());
+	for (const auto &i : _levelMaps) {
+		ws->writeSint32LE(i._key);
+		i._value->save(ws);
+	}
+}
+
+bool MiniMapGump::loadLevels(Common::ReadStream *rs, uint32 version, uint32 mapNum) {
+	clearLevels();
+	const uint32 n = rs->readUint32LE();
+	for (uint32 i = 0; i < n && !rs->eos(); i++) {
+		const int level = rs->readSint32LE();
+		MiniMap *m = new MiniMap(mapNum);
+		if (!m->load(rs, version)) {
+			delete m;
+			return false;
+		}
+		_levelMaps[level] = m;
+	}
+	return true;
+}
+
 void MiniMapGump::switchLevel(uint32 mapNum, int from, int to) {
 	MiniMap *cur = _minimaps.getValOrDefault(mapNum, nullptr);
 	_minimaps.erase(mapNum);

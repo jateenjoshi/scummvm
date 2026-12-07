@@ -63,6 +63,9 @@ public:
 	void switchLevel(uint32 mapNum, int from, int to);
 	//! Forget the kept levels (a new set of generated levels)
 	void clearLevels();
+	//! The kept levels' explored areas, for saved games (mapNum: their map slot)
+	void saveLevels(Common::WriteStream *ws) const;
+	bool loadLevels(Common::ReadStream *rs, uint32 version, uint32 mapNum);
 	bool dump(const Common::Path &filename) const;
 
 	void        PaintThis(RenderSurface *surf, int32 lerp_factor, bool scaled) override;

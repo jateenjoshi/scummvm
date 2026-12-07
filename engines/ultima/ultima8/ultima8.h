@@ -149,6 +149,7 @@ private:
 	bool _captureGenDone = false;
 	bool _captureUseDone = false;
 	int _captureWalks = 0;
+	bool _captureSaveDone = false;
 	bool _captureKillDone = false;
 	uint32 _genAt = 0;
 	// Generated level (experimental): its map and monster eggs
@@ -177,7 +178,9 @@ private:
 	bool _genRecallPending = false;
 	uint32 _genArrivedAt = 0;
 	int _genPortalNear = -1;         // the cave mouth the Avatar was last told about        // when the Avatar last changed level  // "Cave Dungeon" picked in the Recall item's list
-	uint32 _genTripSeed = 0;         // this trip into the dungeon: its levels' layouts
+	uint32 _genTripSeed = 0;
+	Common::Array<byte> _genPendingMaps;   // loaded explored areas, for the minimap gump
+	uint32 _genPendingVersion = 0;         // this trip into the dungeon: its levels' layouts
 	Common::HashMap<uint32, bool> _genSpentEggs;   // (depth << 16 | egg index) killed this trip
 	int _genReturnMap = -1;          // where the Recall was used (level 1's way up)
 	Point3 _genReturn;
@@ -516,6 +519,11 @@ public:
 	void ensureMiniMapGump();
 	bool loadGeneratedLevel(const char *spec, bool wipe = false);
 	bool buildGeneratedLevel(int map, const CaveLevel &level, bool wipe, int depth);
+	bool generateDungeonLevel(int depth, CaveLevel &level) const;
+	void rescanDungeonLevel();
+	void saveDungeon(Common::WriteStream *ws);
+	void loadDungeon(Common::ReadStream *rs, uint32 version);
+	void applyPendingDungeonMaps();
 	void startDungeonTrip();
 	void runGenSpawner();
 	void runGenPortals();
