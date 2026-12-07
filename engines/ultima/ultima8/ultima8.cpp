@@ -1467,6 +1467,43 @@ Common::Error Ultima8Engine::runGame() {
 					debug("WALK to %d,%d", wx, wy);
 				}
 			}
+			if (getenv("U8_GEN_PLACE") && !_capturePlaceDone && now >= capStart + 200) {
+				// Diagnostic: "file[;file...]" - add the items ("shape frame x y z
+				// [quality]") to the current map as they are (nothing is saved)
+				_capturePlaceDone = true;
+				int placed = 0;
+				for (const Common::String &path : Common::StringTokenizer(getenv("U8_GEN_PLACE"), ";").split()) {
+					Common::File f;
+					if (!f.open(Common::FSNode(Common::Path(path, '/'))))
+						continue;
+					while (!f.eos()) {
+						const Common::String line = f.readLine();
+						int sh, fr, x, y, z, q = 0;
+						if (sscanf(line.c_str(), "%d %d %d %d %d %d", &sh, &fr, &x, &y, &z, &q) < 5)
+							continue;
+						CurrentMap *cmap = World::get_instance()->getCurrentMap();
+						if (sh == 163) {   // a floor tile replaces the ground there (grass etc.)
+							Common::Array<Item *> under;
+							for (int cy = 0; cy < MAP_NUM_CHUNKS; cy++)
+								for (int cx = 0; cx < MAP_NUM_CHUNKS; cx++)
+									for (Item *g : *cmap->getItemList(cx, cy)) {
+										const Point3 gp = g->getLocation();
+										const ShapeInfo *gi = g->getShapeInfo();
+										if (gi && gi->is_land() && gi->_z == 0 && gp.z == z && gp.x == x && gp.y == y)
+											under.push_back(g);
+									}
+							for (Item *g : under)
+								g->destroy();
+						}
+						Item *it = ItemFactory::createItem(sh, fr, q, 0, 0, cmap->getNum(), 0, true);
+						if (it) {
+							it->move(x, y, z);
+							placed++;
+						}
+					}
+				}
+				debug("PLACE: %d items", placed);
+			}
 			if (getenv("U8_SAVE_AT") && !_captureSaveDone) {
 				// Diagnostic: "ms,slot" - save the game then (use a private savepath!)
 				int ms = 0, slot = 0;
@@ -1634,13 +1671,13 @@ Common::Error Ultima8Engine::runGame() {
 				}
 				_isRunning = false;
 			}
-			if (getenv("U8_MAP_ITEMS") && now >= capStart) {
+			if (getenv("U8_MAP_ITEMS") && now >= capStart + (getenv("U8_MAP_ITEMS_AT") ? atoi(getenv("U8_MAP_ITEMS_AT")) : 0)) {
 				// Diagnostic: "map,x0,y0,x1,y1" - every item whose origin lies in the
 				// world rectangle: shape frame x y z, footpad (world units), shape
 				// flags, family, fixed?. Then quit.
 				int m = 0, x0 = 0, y0 = 0, x1 = 0, y1 = 0;
 				if (sscanf(getenv("U8_MAP_ITEMS"), "%d,%d,%d,%d,%d", &m, &x0, &y0, &x1, &y1) == 5 &&
-				        World::get_instance()->switchMap(m)) {
+				        ((int)World::get_instance()->getCurrentMap()->getNum() == m || World::get_instance()->switchMap(m))) {
 					CurrentMap *cm = World::get_instance()->getCurrentMap();
 					cm->setWholeMapFast();
 					for (int cy = 0; cy < MAP_NUM_CHUNKS; cy++)

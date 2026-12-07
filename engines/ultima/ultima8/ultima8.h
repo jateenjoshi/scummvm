@@ -150,6 +150,7 @@ private:
 	bool _captureUseDone = false;
 	int _captureWalks = 0;
 	bool _captureSaveDone = false;
+	bool _capturePlaceDone = false;
 	bool _captureKillDone = false;
 	uint32 _genAt = 0;
 	// Generated level (experimental): its map and monster eggs
