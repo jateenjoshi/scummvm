@@ -164,6 +164,7 @@ private:
 	Common::Array<GenEgg> _genEggs;
 	int _genMap = -1;
 	uint32 _genSpawnTick = 0;
+	uint32 _genNextBark = 0;          // when a villager may next speak
 	// Dungeon (experimental): generated cave levels; the Recall item leads to
 	// level 1, cave mouths up and down between levels
 	enum GenPortalKind { kPortalUp, kPortalDown, kPortalExit };

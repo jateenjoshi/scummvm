@@ -875,6 +875,15 @@ bool Ultima8Engine::buildGeneratedLevel(int m, const CaveLevel &level, bool wipe
 // comes within range. A monster that dies stays dead; one left alive despawns
 // when the Avatar moves away (U8's fast-area cleanup) and its egg re-arms, so
 // only monsters near the Avatar use one of the ~255 actor slots.
+// What villagers say now and then (a villager near the Avatar, every few seconds)
+static const char *const kVillagerLines[] = {
+	"Good day to thee.", "Fair weather today.", "Hast thou been to the market?",
+	"The caves are no place for the likes of me.", "Mind the mushrooms, stranger.",
+	"The harvest will be good this year.", "Have a care at night.", "Welcome, traveller.",
+	"I hear the tavern's ale is good.", "Thou art not from these parts.", "May the Titans watch over thee.",
+	"Busy, busy, busy.", "Hmm?", "Lovely day for it.",
+};
+
 void Ultima8Engine::runGenSpawner() {
 	if (_genMap < 0 || _genEggs.empty())
 		return;
@@ -891,9 +900,25 @@ void Ultima8Engine::runGenSpawner() {
 		if (g._spent)
 			continue;
 		if (g._monster) {
-			const Actor *mon = getActor(g._monster);
+			Actor *mon = getActor(g._monster);
 			if (!mon || mon->getShape() != g._shape) {
 				g._monster = 0;          // despawned: re-arm
+			} else if (_genMap == kVillageMap && !mon->isDead()) {
+				// a villager: stays within reach of home (loitering drifts), now and then speaks
+				const MonsterEgg *home = dynamic_cast<MonsterEgg *>(getItem(g._egg));
+				const Point3 m = mon->getLocation();
+				if (home && !Kernel::get_instance()->findProcess(mon->getObjId(), PathfinderProcess::PATHFINDER_PROC_TYPE)) {
+					const Point3 h = home->getLocation();
+					if (ABS(m.x - h.x) + ABS(m.y - h.y) > 700)
+						Kernel::get_instance()->addProcess(new PathfinderProcess(mon, h));
+				}
+				const uint32 nowMs = g_system->getMillis();
+				if (nowMs >= _genNextBark && ABS(m.x - a.x) + ABS(m.y - a.y) < 400 &&
+				        getRandomSource().getRandomNumber(3) == 0) {
+					mon->bark(kVillagerLines[getRandomSource().getRandomNumber(ARRAYSIZE(kVillagerLines) - 1)]);
+					_genNextBark = nowMs + 5000 + getRandomSource().getRandomNumber(5000);
+				}
+				continue;
 			} else if (mon->isDead()) {
 				g._spent = true;         // killed: stays dead (for the rest of this trip)
 				if (_genDepth > 0 && g._index != 0xFFFF)
@@ -915,7 +940,9 @@ void Ultima8Engine::runGenSpawner() {
 		if (id) {
 			g._monster = id;
 			g._shape = egg->getMonsterShape();
-			debug(1, "GEN hatched monster %u (shape %u) from egg %u", id, g._shape, g._egg);
+			Actor *born = getActor(id);
+			debug(1, "GEN hatched monster %u (shape %u) from egg %u%s", id, g._shape, g._egg,
+			      born && !born->hasAnim(Animation::walk) ? " (can't walk)" : "");
 		}
 	}
 }
@@ -1040,12 +1067,26 @@ void Ultima8Engine::runGenPortals() {
 			// a level from a saved game
 			rescanDungeonLevel();
 		} else if (map == kVillageMap) {
-			// the village, from a saved game or come back to: its ways out
+			// the village, from a saved game or come back to: its ways out and
+			// its villagers' eggs (villagers that were about hatch again)
 			_genDepth = 0;
+			_genMap = map;
+			_genEggs.clear();
+			Common::Array<Item *> folk;
 			for (int cy = 0; cy < MAP_NUM_CHUNKS; cy++)
 				for (int cx = 0; cx < MAP_NUM_CHUNKS; cx++)
-					for (Item *item : *cm->getItemList(cx, cy))
+					for (Item *item : *cm->getItemList(cx, cy)) {
 						addGenPortalMarker(item);
+						if (dynamic_cast<MonsterEgg *>(item)) {
+							GenEgg g;
+							g._egg = item->getObjId();
+							_genEggs.push_back(g);
+						} else if (item->getObjId() != kMainActorId && dynamic_cast<Actor *>(item)) {
+							folk.push_back(item);
+						}
+					}
+			for (Item *f : folk)
+				f->destroy();
 		} else {
 			_genDepth = 0;
 			// pentagram entrances from earlier builds: gone
@@ -1831,6 +1872,13 @@ Common::Error Ultima8Engine::runGame() {
 			if (now >= capStart && (now / 1000) != (_captureLastMapLog / 1000)) {
 				_captureLastMapLog = now;
 				const Point3 cam = CameraProcess::GetCameraLocation();
+				if (getenv("U8_LOG_GEN_ACTORS")) {   // diagnostic: where the hatched monsters / villagers are
+					Common::String l("GENACTORS");
+					for (const GenEgg &g : _genEggs)
+						if (const Actor *m = getActor(g._monster))
+							l += Common::String::format(" %u@%d,%d", m->getShape(), m->getLocation().x, m->getLocation().y);
+					debug("%s", l.c_str());
+				}
 				debug("CAPTURE map %u avatar %d,%d,%d fast %d cam %d,%d,%d", World::get_instance()->getCurrentMap()->getNum(),
 				      av->getLocation().x, av->getLocation().y, av->getLocation().z,
 				      av->hasFlags(Item::FLG_FASTAREA) ? 1 : 0, cam.x, cam.y, cam.z);
