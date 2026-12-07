@@ -181,6 +181,7 @@ private:
 	bool _villageRecallPending = false;  // "Village" picked in the Recall item's list
 	int _villageReturnMap = -1;      // where that Recall was used (the village's way out)
 	Point3 _villageReturn;
+	uint32 _villageSeed = 0;         // this game's village (0: not visited yet)
 	uint32 _genArrivedAt = 0;
 	int _genPortalNear = -1;         // the cave mouth the Avatar was last told about        // when the Avatar last changed level  // "Cave Dungeon" picked in the Recall item's list
 	uint32 _genTripSeed = 0;

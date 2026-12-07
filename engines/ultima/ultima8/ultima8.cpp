@@ -33,6 +33,7 @@
 #include "ultima/ultima8/world/item_factory.h"
 #include "ultima/ultima8/world/monster_egg.h"
 #include "ultima/ultima8/world/cave_generator.h"
+#include "ultima/ultima8/world/village_generator.h"
 #include "ultima/ultima8/world/position_info.h"
 #include "ultima/ultima8/gfx/inbetween_frames.h"
 #include "ultima/ultima8/gfx/sprite_overrides.h"
@@ -990,26 +991,60 @@ void Ultima8Engine::requestDungeonRecall() {
 
 bool Ultima8Engine::villageAvailable() const {
 	const MainActor *av = getMainActor();
-	return getenv("U8_VILLAGE") && av && av->getMapNum() != kVillageMap;
+	return av && av->getMapNum() != kVillageMap;
 }
 
 void Ultima8Engine::requestVillageRecall() {
 	_villageRecallPending = true;
 }
 
-// The village (experimental, for now from the file U8_VILLAGE names): built in
-// its own map slot, the Avatar arriving where the main road comes in.
+// The village (experimental): one per game - its seed is chosen on the first
+// visit and kept in saved games, and its map slot keeps everything in it from
+// one visit to the next. The Avatar arrives where the main road comes in.
+// (U8_VILLAGE=<file> builds one from a village.py file instead, every visit.)
 void Ultima8Engine::enterVillage() {
-	const char *file = getenv("U8_VILLAGE");
-	if (!file)
+	MainActor *av = getMainActor();
+	if (!av)
 		return;
-	if (!loadGeneratedLevel(Common::String::format("%d,%s", kVillageMap, file).c_str(), true))
+	bool built = false;
+	if (const char *file = getenv("U8_VILLAGE")) {
+		built = loadGeneratedLevel(Common::String::format("%d,%s", kVillageMap, file).c_str(), true);
+	} else {
+		if (!_villageSeed) {
+			if (const char *s = getenv("U8_VILLAGE_SEED"))
+				_villageSeed = (uint32)strtoul(s, nullptr, 0);
+			else
+				_villageSeed = (getRandomSource().getRandomNumber(0x7FFFFFFE) + 1) ^ g_system->getMillis();
+		}
+		CaveLevel level;
+		const uint32 t0 = g_system->getMillis();
+		VillageGenerator gen(_villageSeed);
+		if (!gen.generate(level))
+			return;
+		// already there from an earlier visit? Then just walk in.
+		av->teleport(kVillageMap, level._start.x, level._start.y, level._start.z);
+		CurrentMap *cm = World::get_instance()->getCurrentMap();
+		bool there = false;
+		for (int cy = 0; cy < MAP_NUM_CHUNKS && !there; cy++)
+			for (int cx = 0; cx < MAP_NUM_CHUNKS && !there; cx++)
+				for (const Item *item : *cm->getItemList(cx, cy))
+					if (item->getObjId() >= 256) {
+						there = true;
+						break;
+					}
+		if (there) {
+			built = true;     // (its ways out and villagers are found as the map is entered)
+		} else {
+			debug("GEN generated the village (seed %u, %u items) in %u ms", _villageSeed, level._items.size(), g_system->getMillis() - t0);
+			built = buildGeneratedLevel(kVillageMap, level, true, 0);
+		}
+	}
+	if (!built)
 		return;
 	GameMapGump::invalidateMapBounds();
 	haltAvatarAfterTransition();
 	_genPortalNear = -1;
-	if (MainActor *av = getMainActor())
-		av->bark("The village");
+	av->bark("The village");
 	debug("GEN entered the village (%u ways out)", _genPortals.size());
 }
 
@@ -1259,7 +1294,7 @@ void Ultima8Engine::rescanDungeonLevel() {
 // The level itself is saved with the map like any other.
 void Ultima8Engine::saveDungeon(Common::WriteStream *ws) {
 	applyPendingDungeonMaps();
-	ws->writeUint32LE(2);   // format (2: + the village's way back)
+	ws->writeUint32LE(3);   // format (2: + the village's way back, 3: + the village's seed)
 	ws->writeUint32LE(_genTripSeed);
 	ws->writeSint32LE(_genDepth);
 	ws->writeSint32LE(_genReturnMap);
@@ -1273,6 +1308,7 @@ void Ultima8Engine::saveDungeon(Common::WriteStream *ws) {
 	ws->writeSint32LE(_villageReturn.x);
 	ws->writeSint32LE(_villageReturn.y);
 	ws->writeSint32LE(_villageReturn.z);
+	ws->writeUint32LE(_villageSeed);
 	MiniMapGump *mmg = dynamic_cast<MiniMapGump *>(getDesktopGump()->FindGump<MiniMapGump>());
 	if (mmg)
 		mmg->saveLevels(ws);
@@ -1296,7 +1332,8 @@ void Ultima8Engine::loadDungeon(Common::ReadStream *rs, uint32 version) {
 	_villageRecallPending = false;
 	_villageReturnMap = -1;
 	const uint32 format = rs ? rs->readUint32LE() : 0;
-	if (format != 1 && format != 2)
+	_villageSeed = 0;
+	if (format < 1 || format > 3)
 		return;
 	_genTripSeed = rs->readUint32LE();
 	_genDepth = rs->readSint32LE();
@@ -1313,6 +1350,8 @@ void Ultima8Engine::loadDungeon(Common::ReadStream *rs, uint32 version) {
 		_villageReturn.y = rs->readSint32LE();
 		_villageReturn.z = rs->readSint32LE();
 	}
+	if (format >= 3)
+		_villageSeed = rs->readUint32LE();
 	// the other levels' explored areas go to the minimap gump once it's there
 	byte b[1024];
 	uint32 n;
@@ -1630,6 +1669,14 @@ Common::Error Ultima8Engine::runGame() {
 					const Common::Error err = saveGameState(slot, "dungeon test");
 					debug("SAVE slot %d: %s", slot, err.getCode() == Common::kNoError ? "ok" : err.getDesc().c_str());
 				}
+			}
+			if (getenv("U8_GEN_VILLAGE") && !_captureGenDone && now >= capStart) {
+				// Diagnostic: straight into the generated village (value: its seed)
+				_captureGenDone = true;
+				_villageSeed = (uint32)strtoul(getenv("U8_GEN_VILLAGE"), nullptr, 0);
+				_villageReturnMap = av->getMapNum();
+				_villageReturn = av->getLocation();
+				enterVillage();
 			}
 			if (getenv("U8_GEN_DEPTH") && !_captureGenDone && now >= capStart) {
 				// Diagnostic: straight into generated dungeon level N
