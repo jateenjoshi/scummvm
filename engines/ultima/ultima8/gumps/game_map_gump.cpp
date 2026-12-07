@@ -379,9 +379,16 @@ bool GameMapGump::headAnchor(const Actor *a, int32 lerp_factor, int32 &gx, int32
 }
 
 // Extent of the current map in automap cells along the world axes: every
-// chunk holding ground, walls or roofs. Worked out once per map.
+// chunk holding ground, walls or roofs. Worked out once per map (and again
+// when a generated level replaces the map's contents).
+static uint32 s_boundsMap = 0xFFFFFFFF;
+
+void GameMapGump::invalidateMapBounds() {
+	s_boundsMap = 0xFFFFFFFF;
+}
+
 void GameMapGump::mapCellBounds(int &x0, int &x1, int &y0, int &y1) {
-	static uint32 cachedMap = 0xFFFFFFFF;
+	uint32 &cachedMap = s_boundsMap;
 	static int cx0 = 0, cx1 = 0, cy0 = 0, cy1 = 0;
 	CurrentMap *map = World::get_instance()->getCurrentMap();
 	if (map->getNum() != cachedMap) {
@@ -583,6 +590,30 @@ void GameMapGump::paintAutomap(RenderSurface *surf) {
 	surf->drawLine32(border, rx, ry, bx, by);
 	surf->drawLine32(border, bx, by, lx, ly);
 	surf->drawLine32(border, lx, ly, tx, ty);
+
+	// Dungeon cave mouths, once seen: the way up as a pale upward triangle,
+	// the way down as a red downward one.
+	Ultima8Engine *eng = Ultima8Engine::get_instance();
+	if (eng->genPortalsOnMap(mm->getMapNum())) {
+		const int32 cellSize = World::get_instance()->getCurrentMap()->getChunkSize() / MINMAPGUMP_SCALE;
+		for (const auto &p : eng->genPortals()) {
+			const int cxl = p._end.x / cellSize, cyl = p._end.y / cellSize;
+			if (!explored(cxl, cyl))
+				continue;
+			int px, py;
+			toScreen(cxl, cyl, px, py);
+			const bool down = Ultima8Engine::genPortalGoesDown(p);
+			const uint32 col = down ? TEX32_PACK_RGB(0xFF, 0x50, 0x30) : TEX32_PACK_RGB(0x90, 0xE0, 0xFF);
+			const uint32 edge = TEX32_PACK_RGB(0x10, 0x08, 0x08);
+			for (int r = 0; r <= 4; r++) {
+				// rows of a 9-wide triangle, point down (way down) or up (way up)
+				const int w = down ? 4 - r : r;
+				const int row = py - 2 + r;
+				surf->fill32(edge, Common::Rect32(px - w - 1, row, px + w + 2, row + 1));
+				surf->fill32(col, Common::Rect32(px - w, row, px + w + 1, row + 1));
+			}
+		}
+	}
 
 	// The Avatar: a bright marker where it stands.
 	int mx, my;

@@ -55,6 +55,16 @@ public:
 	//! true if an answer matched. Used to replay the cheat-menu spell book.
 	bool selectAnswerContaining(const Common::String &needle);
 
+	// Dungeon (experimental): the Recall item (usecode class 833) also lists
+	// the cave dungeon. Picking it answers "Nowhere" to the usecode and sends
+	// the Avatar to the dungeon instead.
+	static const uint16 RECALL_CLASS = 833;
+	static constexpr const char *DUNGEON_ANSWER = "Cave Dungeon";
+
+private:
+	void chooseAnswer(unsigned int i);
+public:
+
 	bool loadData(Common::ReadStream *rs, uint32 version);
 	void saveData(Common::WriteStream *ws) override;
 };

@@ -21,6 +21,7 @@
 
 
 #include "ultima/ultima8/gumps/ask_gump.h"
+#include "ultima/ultima8/ultima8.h"
 #include "ultima/ultima8/gumps/bark_gump.h"
 #include "ultima/ultima8/gumps/widgets/button_widget.h"
 #include "ultima/ultima8/usecode/uc_list.h"
@@ -88,16 +89,29 @@ void AskGump::InitGump(Gump *newparent, bool take_focus) {
 }
 
 void AskGump::ChildNotify(Gump *child, uint32 message) {
-	if (message == ButtonWidget::BUTTON_CLICK) {
-		uint16 s = _answers->getStringIndex(child->GetIndex());
-		_processResult = s;
+	if (message == ButtonWidget::BUTTON_CLICK)
+		chooseAnswer(child->GetIndex());
+}
 
-		// _answers' strings are going to be deleted, so make sure
-		// the response string won't be deleted
-		_answers->removeString(s, true); //!! assuming that answers doesn't
-		//!! contain two identical strings
-		Close();
+void AskGump::chooseAnswer(unsigned int i) {
+	UCMachine *uc = UCMachine::get_instance();
+	uint16 s = _answers->getStringIndex(i);
+	if (uc->getString(s) == DUNGEON_ANSWER) {
+		// our own entry in the Recall item's list: the usecode gets "Nowhere"
+		// (or its last answer) and the engine takes the Avatar to the dungeon
+		Ultima8Engine::get_instance()->requestDungeonRecall();
+		s = _answers->getStringIndex(_answers->getSize() - 1);
+		for (unsigned int j = 0; j < _answers->getSize(); ++j)
+			if (uc->getString(_answers->getStringIndex(j)).contains("Nowhere"))
+				s = _answers->getStringIndex(j);
 	}
+	_processResult = s;
+
+	// _answers' strings are going to be deleted, so make sure
+	// the response string won't be deleted
+	_answers->removeString(s, true); //!! assuming that answers doesn't
+	//!! contain two identical strings
+	Close();
 }
 
 bool AskGump::hasAnswerContaining(const Common::String &needle) const {
@@ -113,11 +127,7 @@ bool AskGump::selectAnswerContaining(const Common::String &needle) {
 	for (unsigned int i = 0; i < _answers->getSize(); ++i) {
 		Common::String a = UCMachine::get_instance()->getString(_answers->getStringIndex(i));
 		if (a.contains(needle)) {
-			// Same effect as a click on this answer (see ChildNotify).
-			uint16 s = _answers->getStringIndex(i);
-			_processResult = s;
-			_answers->removeString(s, true);
-			Close();
+			chooseAnswer(i);   // same as a click on it
 			return true;
 		}
 	}

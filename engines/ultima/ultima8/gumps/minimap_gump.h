@@ -38,6 +38,9 @@ class MiniMapGump : public ResizableGump {
 private:
 	Common::HashMap<uint32, MiniMap *> _minimaps;
 	int32 _ax, _ay;
+	// Generated dungeon levels share one map slot: each level's explored area
+	// is kept here (by level) while another level occupies the slot.
+	Common::HashMap<int, MiniMap *> _levelMaps;
 
 public:
 	ENABLE_RUNTIME_CLASSTYPE()
@@ -55,6 +58,9 @@ public:
 	MiniMap *currentMiniMap();
 	Common::Point avatarCell() const { return Common::Point(_ax, _ay); }
 	void clear();
+	//! A generated level replaces mapNum's contents: keep the explored area of
+	//! level 'from' (0: discard it) and bring back level 'to's (0 or unseen: blank).
+	void switchLevel(uint32 mapNum, int from, int to);
 	bool dump(const Common::Path &filename) const;
 
 	void        PaintThis(RenderSurface *surf, int32 lerp_factor, bool scaled) override;

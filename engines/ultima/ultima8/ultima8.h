@@ -38,6 +38,7 @@ namespace Ultima {
 namespace Ultima8 {
 
 class Debugger;
+class Item;
 class Kernel;
 class UCMachine;
 class Game;
@@ -145,6 +146,8 @@ private:
 	bool _captureCastDone = false;
 	int _captureTeleported = 0;
 	bool _captureGenDone = false;
+	bool _captureUseDone = false;
+	bool _captureWalkDone = false;
 	uint32 _genAt = 0;
 	// Generated level (experimental): its map and monster eggs
 	struct GenEgg {
@@ -156,6 +159,23 @@ private:
 	Common::Array<GenEgg> _genEggs;
 	int _genMap = -1;
 	uint32 _genSpawnTick = 0;
+	// Dungeon (experimental): generated cave levels; the Recall item leads to
+	// level 1, cave mouths up and down between levels
+	enum GenPortalKind { kPortalUp, kPortalDown };
+	struct GenPortal {
+		GenPortalKind _kind = kPortalUp;
+		Point3 _end;      // the end of the cave mouth: walking in here leaves
+		Point3 _arrive;   // where the Avatar arrives by it
+	};
+	Common::Array<GenPortal> _genPortals;
+	int _genPortalMap = -1;          // map _genPortals belong to
+	int _genDepth = 0;               // dungeon level, 0 = not in the dungeon
+	bool _genPortalArmed = false;    // the Avatar left the mouth ends since arriving
+	bool _genRecallPending = false;
+	uint32 _genArrivedAt = 0;
+	int _genPortalNear = -1;         // the cave mouth the Avatar was last told about        // when the Avatar last changed level  // "Cave Dungeon" picked in the Recall item's list
+	int _genReturnMap = -1;          // where the Recall was used (level 1's way up)
+	Point3 _genReturn;
 	uint32 _captureLastMapLog = 0;
 	uint32 _captureRecastAt = 0;
 	int _captureRecastTgt = 0;
@@ -489,8 +509,18 @@ public:
 	void setCurrentSpell(int idx) { _currentSpell = idx; }
 	bool castCurrentSpell(uint16 target);
 	void ensureMiniMapGump();
-	void loadGeneratedLevel(const char *spec);
+	bool loadGeneratedLevel(const char *spec, bool wipe = false);
 	void runGenSpawner();
+	void runGenPortals();
+	bool dungeonAvailable() const;   // the Recall item can offer the cave dungeon
+	//! The current dungeon level's cave mouths (empty outside the dungeon), for the automap
+	const Common::Array<GenPortal> &genPortals() const { return _genPortals; }
+	bool genPortalsOnMap(uint32 map) const { return _genPortalMap == (int)map && _genDepth > 0; }
+	static bool genPortalGoesDown(const GenPortal &p) { return p._kind == kPortalDown; }
+	void requestDungeonRecall();
+	void enterDungeonLevel(int depth, bool fromBelow);
+	void addGenPortalMarker(const Item *item);
+	void haltAvatarAfterTransition();
 	//! Minimum time between hotkey casts (Diablo-style cast recovery).
 	static const uint32 SPELL_COOLDOWN_MS = 600;
 	//! 0..1: how much of the cooldown is left (0 = ready).

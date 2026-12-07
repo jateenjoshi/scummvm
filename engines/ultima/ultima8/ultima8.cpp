@@ -32,6 +32,7 @@
 #include "ultima/ultima8/world/minimap.h"
 #include "ultima/ultima8/world/item_factory.h"
 #include "ultima/ultima8/world/monster_egg.h"
+#include "ultima/ultima8/world/position_info.h"
 #include "ultima/ultima8/gfx/inbetween_frames.h"
 #include "ultima/ultima8/gfx/sprite_overrides.h"
 
@@ -78,6 +79,7 @@
 #include "ultima/ultima8/usecode/remorse_intrinsics.h"
 #include "ultima/ultima8/usecode/u8_intrinsics.h"
 #include "ultima/ultima8/usecode/uc_process.h"
+#include "ultima/ultima8/usecode/usecode.h"
 #include "ultima/ultima8/usecode/uc_machine.h"
 #include "ultima/ultima8/gumps/target_gump.h"
 #include "ultima/ultima8/world/actors/actor_bark_notify_process.h"
@@ -131,6 +133,17 @@
 
 namespace Ultima {
 namespace Ultima8 {
+
+// Dungeon (experimental): generated cave levels, one at a time, in an empty
+// map slot. The Recall item takes the Avatar to level 1; cave mouths lead up
+// and down between levels.
+static const int kDungeonMap = 60;            // an empty map slot in U8's data
+static const uint32 kMarkerShape = 508;       // teleport egg, frame 1: an inert destination
+static const int32 kMouthTrigger = 64;        // the tunnel's end tile (128x128)
+// Earlier builds put pentagram entrances here; saved games may still have them
+static const struct { int _map; int32 _x, _y, _z; } kOldPentagrams[] = {
+	{40, 16500, 15580, 48}, {41, 17824, 11648, 48}, {5, 6080, 23072, 48},
+};
 
 // a bit of a hack to prevent having to write a load function for
 // every process
@@ -744,21 +757,24 @@ float Ultima8Engine::spellCooldownLeft() const {
 // Procedural levels (experimental): spec "map,file" - teleport the Avatar into
 // that (empty) map and build it from the file: a "start x y z" line, then one
 // "shape frame x y z" line per item.
-void Ultima8Engine::loadGeneratedLevel(const char *spec) {
+bool Ultima8Engine::loadGeneratedLevel(const char *spec, bool wipe) {
 	MainActor *av = getMainActor();
 	char path[512] = {0};
 	int m = 0;
-	if (!av || sscanf(spec, "%d,%511s", &m, path) != 2)
-		return;
+	if (!av || sscanf(spec, "%d,%511[^\n]", &m, path) != 2)
+		return false;
 	if (m < 0 || m > 255) {
 		warning("GEN: map %d doesn't exist - U8 has map slots 0-255 (60 is an empty one)", m);
-		return;
+		return false;
 	}
 	Common::File f;
 	if (!f.open(Common::FSNode(Common::Path(path, '/')))) {
 		warning("GEN: can't open %s", path);
-		return;
+		return false;
 	}
+	_genEggs.clear();
+	_genPortals.clear();
+	_genPortalMap = m;
 	int placed = 0;
 	bool arrived = false;
 	while (!f.eos()) {
@@ -771,22 +787,23 @@ void Ultima8Engine::loadGeneratedLevel(const char *spec) {
 			CurrentMap *cm = World::get_instance()->getCurrentMap();
 			if (cm->getNum() != (uint32)m) {
 				warning("GEN: couldn't switch to map %d", m);
-				return;
+				return false;
 			}
-			// Only build into an empty map, never on top of a real one.
-			bool occupied = false;
-			for (int cy = 0; cy < MAP_NUM_CHUNKS && !occupied; cy++)
-				for (int cx = 0; cx < MAP_NUM_CHUNKS && !occupied; cx++)
-					for (const Item *item : *cm->getItemList(cx, cy))
-						if (item->getObjId() >= 256) {   // anything but an NPC/the Avatar
-							occupied = true;
-							break;
-						}
-			if (occupied) {
+			// Only build into an empty map, never on top of a real one - except
+			// the dungeon's own map slot, whose previous level gets cleared.
+			Common::Array<Item *> previous;
+			for (int cy = 0; cy < MAP_NUM_CHUNKS; cy++)
+				for (int cx = 0; cx < MAP_NUM_CHUNKS; cx++)
+					for (Item *item : *cm->getItemList(cx, cy))
+						if (item->getObjId() >= 256 || (item->getObjId() != kMainActorId && dynamic_cast<Actor *>(item)))
+							previous.push_back(item);   // anything but the Avatar
+			if (!previous.empty() && !wipe) {
 				warning("GEN: map %d isn't empty - pick an empty map slot (e.g. 60)", m);
 				av->teleport(fromMap, from.x, from.y, from.z);   // back where we were
-				return;
+				return false;
 			}
+			for (Item *item : previous)
+				item->destroy();
 			arrived = true;
 		} else if (!arrived) {
 			continue;   // no "start" line yet: nowhere to build
@@ -806,11 +823,16 @@ void Ultima8Engine::loadGeneratedLevel(const char *spec) {
 					g._egg = item->getObjId();
 					_genEggs.push_back(g);
 				}
+				addGenPortalMarker(item);
 			}
 		}
 	}
+	if (!arrived)
+		return false;
 	_genMap = m;
-	debug("GEN placed %d items on map %d (%u monster eggs)", placed, m, _genEggs.size());
+	_genPortalArmed = false;
+	debug("GEN placed %d items on map %d (%u monster eggs, %u portals)", placed, m, _genEggs.size(), _genPortals.size());
+	return true;
 }
 
 // Monsters on a generated level, Diablo-style: each monster egg hatches (U8's
@@ -859,6 +881,213 @@ void Ultima8Engine::runGenSpawner() {
 			debug(1, "GEN hatched monster %u (shape %u) from egg %u", id, g._shape, g._egg);
 		}
 	}
+}
+
+// Generated levels carry marker eggs (shape 508 frame 1, quality 0xF0-0xF3):
+// the end of the cave mouth leading up / down, and where the Avatar arrives
+// by each.
+void Ultima8Engine::addGenPortalMarker(const Item *item) {
+	if (item->getShape() != kMarkerShape || item->getFrame() != 1 || (item->getQuality() & 0xFC) != 0xF0)
+		return;
+	const uint q = item->getQuality() & 3;
+	const GenPortalKind kind = (q & 1) ? kPortalDown : kPortalUp;
+	GenPortal *p = nullptr;
+	for (GenPortal &g : _genPortals)
+		if (g._kind == kind)
+			p = &g;
+	if (!p) {
+		_genPortals.push_back(GenPortal());
+		p = &_genPortals.back();
+		p->_kind = kind;
+	}
+	if (q & 2)
+		p->_arrive = item->getLocation();
+	else
+		p->_end = item->getLocation();
+}
+
+bool Ultima8Engine::dungeonAvailable() const {
+	const MainActor *av = getMainActor();
+	return getenv("U8_DUNGEON") && av && av->getMapNum() != kDungeonMap;
+}
+
+void Ultima8Engine::requestDungeonRecall() {
+	_genRecallPending = true;
+}
+
+// Dungeon travel (experimental, needs U8_DUNGEON=<dir of depth1.txt..depthN.txt>):
+// "Cave Dungeon" in the Recall item's list builds level 1 and puts the Avatar
+// at its way up; walking to the end of a level's cave mouths goes one level
+// up or down (up from level 1: back where the Recall was used).
+void Ultima8Engine::runGenPortals() {
+	const char *dir = getenv("U8_DUNGEON");
+	MainActor *av = getMainActor();
+	if (!dir || !av || av->isDead())
+		return;
+	CurrentMap *cm = World::get_instance()->getCurrentMap();
+	const int map = (int)cm->getNum();
+
+	if (_genRecallPending) {
+		_genRecallPending = false;
+		if (map != kDungeonMap) {
+			_genReturnMap = map;
+			_genReturn = av->getLocation();
+			enterDungeonLevel(1, false);
+		}
+		return;
+	}
+
+	if (map != _genPortalMap) {
+		// Arrived on another map (or loaded a game)
+		_genPortals.clear();
+		_genPortalMap = map;
+		if (map == kDungeonMap) {
+			// a level from a saved game: find its ways out and its monster eggs
+			if (!_genDepth)
+				_genDepth = 1;
+			_genMap = map;
+			const bool eggs = _genEggs.empty();
+			for (int cy = 0; cy < MAP_NUM_CHUNKS; cy++)
+				for (int cx = 0; cx < MAP_NUM_CHUNKS; cx++)
+					for (Item *item : *cm->getItemList(cx, cy)) {
+						addGenPortalMarker(item);
+						if (eggs && dynamic_cast<MonsterEgg *>(item)) {
+							GenEgg g;
+							g._egg = item->getObjId();
+							_genEggs.push_back(g);
+						}
+					}
+		} else {
+			_genDepth = 0;
+			// pentagram entrances from earlier builds: gone
+			Common::Array<Item *> old;
+			for (const auto &e : kOldPentagrams) {
+				if (e._map != map)
+					continue;
+				for (int cy = 0; cy < MAP_NUM_CHUNKS; cy++)
+					for (int cx = 0; cx < MAP_NUM_CHUNKS; cx++)
+						for (Item *item : *cm->getItemList(cx, cy))
+							if (item->getShape() == 110 && item->getLocation() == Point3(e._x, e._y, e._z))
+								old.push_back(item);
+			}
+			for (Item *item : old)
+				item->destroy();
+		}
+	}
+	if (_genPortals.empty())
+		return;
+
+	// Near a cave mouth: say where it goes (once per approach)
+	const Point3 a = av->getCentre();
+	int near = -1;
+	for (uint i = 0; i < _genPortals.size(); i++)
+		if (ABS(a.x - _genPortals[i]._end.x) < 300 && ABS(a.y - _genPortals[i]._end.y) < 300)
+			near = i;
+	if (near != _genPortalNear) {
+		_genPortalNear = near;
+		if (near >= 0) {
+			Common::String where;
+			if (_genPortals[near]._kind == kPortalDown)
+				where = Common::String::format("Down to level %d", _genDepth + 1);
+			else if (_genDepth > 1)
+				where = Common::String::format("Up to level %d", _genDepth - 1);
+			else
+				where = "Out of the caves";
+			av->bark(where);
+		}
+	}
+
+	// At the end of a cave mouth?
+	const GenPortal *on = nullptr;
+	for (const GenPortal &p : _genPortals)
+		if (ABS(a.x - p._end.x) < kMouthTrigger && ABS(a.y - p._end.y) < kMouthTrigger &&
+		        ABS(av->getLocation().z - p._end.z) <= 24)
+			on = &p;
+	if (!on) {
+		if (g_system->getMillis() >= _genArrivedAt + 1000)
+			_genPortalArmed = true;
+		return;
+	}
+	if (!_genPortalArmed)
+		return;
+	_genPortalArmed = false;
+	const GenPortalKind kind = on->_kind;
+	debug("GEN cave mouth %s at depth %d", kind == kPortalUp ? "up" : "down", _genDepth);
+	if (kind == kPortalDown) {
+		enterDungeonLevel(_genDepth + 1, false);
+	} else if (_genDepth > 1) {
+		enterDungeonLevel(_genDepth - 1, true);
+	} else {
+		// out of the dungeon: back where the Recall was used
+		if (MiniMapGump *mmg = dynamic_cast<MiniMapGump *>(getDesktopGump()->FindGump<MiniMapGump>()))
+			mmg->switchLevel(kDungeonMap, _genDepth, 0);
+		GameMapGump::invalidateMapBounds();
+		_genDepth = 0;
+		_genMap = -1;
+		_genEggs.clear();
+		if (_genReturnMap < 0) {   // (unknown after loading a game in the dungeon)
+			_genReturnMap = 40;
+			_genReturn = Point3(16240, 15240, 48);   // central Tenebrae
+		}
+		av->teleport(_genReturnMap, _genReturn.x, _genReturn.y, _genReturn.z);
+		haltAvatarAfterTransition();
+	}
+}
+
+// After a level change the Avatar stands still: no click-to-move path or held
+// mouse button carries it on (into the way back, two tiles ahead), and the
+// cave mouths only work again a moment later.
+void Ultima8Engine::haltAvatarAfterTransition() {
+	MainActor *av = getMainActor();
+	if (av)
+		Kernel::get_instance()->killProcesses(av->getObjId(), PathfinderProcess::PATHFINDER_PROC_TYPE, true);
+	if (AvatarMoverProcess *mover = getAvatarMoverProcess()) {
+		mover->onMouseUp(Mouse::BUTTON_LEFT);
+		mover->onMouseUp(Mouse::BUTTON_RIGHT);
+		mover->resetMovementFlags();
+	}
+	_genPortalArmed = false;
+	_genArrivedAt = g_system->getMillis();
+}
+
+// Build dungeon level 'depth' (deeper than the files go: the last one again)
+// and put the Avatar in front of its way up - or, coming back up from below,
+// in front of its way down.
+void Ultima8Engine::enterDungeonLevel(int depth, bool fromBelow) {
+	const char *dir = getenv("U8_DUNGEON");
+	MainActor *av = getMainActor();
+	if (!dir || !av || depth < 1)
+		return;
+	Common::String file;
+	for (int d = depth; d >= 1 && file.empty(); d--) {
+		const Common::String f = Common::String::format("%s/depth%d.txt", dir, d);
+		if (Common::FSNode(Common::Path(f, '/')).exists())
+			file = f;
+	}
+	if (file.empty()) {
+		warning("GEN: no dungeon levels in %s (depth1.txt, depth2.txt, ...)", dir);
+		return;
+	}
+	const Common::String spec = Common::String::format("%d,%s", kDungeonMap, file.c_str());
+	if (!loadGeneratedLevel(spec.c_str(), true))
+		return;
+	// The levels share one map slot: each keeps its own explored area (the
+	// automap and fog-of-war memory), and the automap re-measures the map
+	if (MiniMapGump *mmg = dynamic_cast<MiniMapGump *>(getDesktopGump()->FindGump<MiniMapGump>()))
+		mmg->switchLevel(kDungeonMap, _genDepth, depth);
+	GameMapGump::invalidateMapBounds();
+	_genDepth = depth;
+	int arrivedBy = -1;
+	for (uint i = 0; i < _genPortals.size(); i++)
+		if (_genPortals[i]._kind == (fromBelow ? kPortalDown : kPortalUp)) {
+			av->teleport(kDungeonMap, _genPortals[i]._arrive.x, _genPortals[i]._arrive.y, _genPortals[i]._arrive.z);
+			arrivedBy = i;
+			break;
+		}
+	haltAvatarAfterTransition();
+	_genPortalNear = arrivedBy;   // the mouth behind is the way back: say so on the way in
+	av->bark(Common::String::format("Cave level %d - the way %s is behind you", depth, fromBelow ? "down" : "back up"));
+	debug("GEN entered dungeon level %d (%s)", depth, file.c_str());
 }
 
 void Ultima8Engine::ensureMiniMapGump() {
@@ -987,6 +1216,7 @@ Common::Error Ultima8Engine::runGame() {
 		_inBetweenFrame = true;  // Will get set false if it's not an _inBetweenFrame
 
 		runGenSpawner();
+		runGenPortals();
 		// Procedural levels (experimental): with U8_GEN_MAP="map,file" set, build
 		// that level and move the Avatar into it shortly after a game is loaded.
 		if (_captureDir.empty() && !_captureGenDone && getenv("U8_GEN_MAP") && getMainActor()) {
@@ -1022,6 +1252,130 @@ Common::Error Ultima8Engine::runGame() {
 			if (getenv("U8_GEN_MAP") && !_captureGenDone && now >= capStart) {
 				_captureGenDone = true;
 				loadGeneratedLevel(getenv("U8_GEN_MAP"));
+			}
+			if (getenv("U8_USE_ITEM") && !_captureUseDone && now >= capStart + 500) {
+				// Diagnostic: use the first item of that shape the Avatar carries
+				// (or a new one), as a double-click would.
+				_captureUseDone = true;
+				const uint32 shape = atoi(getenv("U8_USE_ITEM"));
+				UCList items(2);
+				LOOPSCRIPT(script, LS_SHAPE_EQUAL(shape));
+				av->containerSearch(&items, script, sizeof(script), true);
+				Item *it = items.getSize() ? getItem(items.getuint16(0)) : nullptr;
+				if (!it) {
+					it = ItemFactory::createItem(shape, 0, 0, 0, 0, 0, 0, true);
+					if (it)
+						it->moveToContainer(av);
+					debug("USE: Avatar had no shape %u - gave one", shape);
+				}
+				if (it) {
+					debug("USE: using item %u (shape %u)", it->getObjId(), shape);
+					it->callUsecodeEvent_use();
+				}
+			}
+			if (getenv("U8_WALK_TO") && !_captureWalkDone) {
+				// Diagnostic: "ms,x,y" - at that time, click-to-move the Avatar there
+				int ms = 0, wx = 0, wy = 0;
+				if (sscanf(getenv("U8_WALK_TO"), "%d,%d,%d", &ms, &wx, &wy) == 3 && now >= capStart + (uint32)ms) {
+					_captureWalkDone = true;
+					_kernel->addProcess(new PathfinderProcess(av, Point3(wx, wy, av->getLocation().z), true, true));
+					debug("WALK to %d,%d", wx, wy);
+				}
+			}
+			if (getenv("U8_HOLD") && now >= capStart + 1500) {
+				// Diagnostic: "x,y,z" - keep the Avatar standing there (for stills)
+				int hx = 0, hy = 0, hz = 0;
+				if (sscanf(getenv("U8_HOLD"), "%d,%d,%d", &hx, &hy, &hz) == 3 && av->getLocation() != Point3(hx, hy, hz))
+					av->move(hx, hy, hz);
+			}
+			if (getenv("U8_ASK_PICK") && _captureUseDone && now >= capStart + 1500) {
+				// Diagnostic: pick the answer containing this text in an open Ask list
+				if (AskGump *ask = _desktopGump ? dynamic_cast<AskGump *>(_desktopGump->FindGump<AskGump>()) : nullptr) {
+					debug("ASK picking '%s': %d", getenv("U8_ASK_PICK"), ask->selectAnswerContaining(getenv("U8_ASK_PICK")) ? 1 : 0);
+				}
+			}
+			if (getenv("U8_FIND_SHAPE") && now >= capStart) {
+				// Diagnostic: "s1,s2,..." - every placement of those shapes on every map.
+				Common::Array<uint32> want;
+				for (const Common::String &tok : Common::StringTokenizer(getenv("U8_FIND_SHAPE"), ",").split())
+					want.push_back(atoi(tok.c_str()));
+				World *w = World::get_instance();
+				for (uint32 m = 0; m < 256; m++) {
+					if (!w->switchMap(m))
+						continue;
+					CurrentMap *cm = w->getCurrentMap();
+					for (int cy = 0; cy < MAP_NUM_CHUNKS; cy++)
+						for (int cx = 0; cx < MAP_NUM_CHUNKS; cx++)
+							for (const Item *item : *cm->getItemList(cx, cy))
+								for (uint32 s : want)
+									if (item->getShape() == s) {
+										const Point3 p = item->getLocation();
+										debug("FOUND %u %u map %u at %d %d %d q %u mapnum %u", s, item->getFrame(), m, p.x, p.y, p.z, item->getQuality(), item->getMapNum());
+									}
+				}
+				_isRunning = false;
+			}
+			if (getenv("U8_CLASS_NAMES") && now >= capStart) {
+				// Diagnostic: the usecode class name of every shape (U8 names its
+				// shape classes, e.g. DOOR), then quit.
+				Usecode *uc = GameData::get_instance()->getMainUsecode();
+				for (uint32 c = 0; c < 2048; c++) {
+					const char *n = uc->get_class_name(c);
+					if (n && *n)
+						debug("CLASS %u %s", c, n);
+				}
+				_isRunning = false;
+			}
+			if (getenv("U8_SHAPE_SHEET") && now >= capStart) {
+				// Diagnostic: "first,count,file[,frame]" - one frame of each shape on an
+				// 8-column grid of 160px cells (scaled down to fit), as a 24-bit BMP.
+				int first = 0, count = 64, fr = 0;
+				char out[512] = {0};
+				if (sscanf(getenv("U8_SHAPE_SHEET"), "%d,%d,%511[^,],%d", &first, &count, out, &fr) >= 3) {
+					const int C = 160, cols = 8, rows = (count + cols - 1) / cols;
+					const int W = C * cols, H = C * rows;
+					Common::Array<byte> img(W * H * 3, 40);
+					Palette *pal = PaletteManager::get_instance()->getPalette(PaletteManager::Pal_Game);
+					for (int i = 0; i < count; i++) {
+						// frame < 0: every frame of shape 'first' instead
+						const Shape *sh = GameData::get_instance()->getMainShapes()->getShape(fr < 0 ? first : first + i);
+						const int ox = (i % cols) * C, oy = (i / cols) * C;
+						for (int k = 0; k < C; k++) {   // cell border
+							for (int c = 0; c < 3; c++) {
+								img[((oy + k) * W + ox) * 3 + c] = 90;
+								img[(oy * W + ox + k) * 3 + c] = 90;
+							}
+						}
+						if (!sh || sh->frameCount() == 0)
+							continue;
+						if (fr < 0 && (uint)i >= sh->frameCount())
+							continue;
+						const ShapeFrame *f = sh->getFrame(fr < 0 ? i : MIN<uint>(fr, sh->frameCount() - 1));
+						const int s = MAX(1, (MAX(f->_width, f->_height) + C - 5) / (C - 4));
+						for (int y = 0; y < f->_height / s; y++)
+							for (int x = 0; x < f->_width / s; x++) {
+								const int sx = x * s - f->_xoff, sy = y * s - f->_yoff;
+								if (!f->hasPoint(sx, sy))
+									continue;
+								byte r, g, b;
+								pal->get(f->getPixel(sx, sy), r, g, b);
+								byte *p = &img[((oy + 2 + y) * W + ox + 2 + x) * 3];
+								p[0] = b; p[1] = g; p[2] = r;
+							}
+					}
+					Common::DumpFile df;
+					if (df.open(Common::Path(out, '/'))) {
+						const uint32 rowBytes = W * 3;
+						df.writeByte('B'); df.writeByte('M');
+						df.writeUint32LE(54 + rowBytes * H); df.writeUint32LE(0); df.writeUint32LE(54);
+						df.writeUint32LE(40); df.writeSint32LE(W); df.writeSint32LE(-H);
+						df.writeUint16LE(1); df.writeUint16LE(24); df.writeUint32LE(0);
+						df.writeUint32LE(rowBytes * H); df.writeUint32LE(2835); df.writeUint32LE(2835);
+						df.writeUint32LE(0); df.writeUint32LE(0);
+						df.write(img.data(), img.size());
+					}
+				}
+				_isRunning = false;
 			}
 			if (getenv("U8_SHAPE_STATS") && now >= capStart) {
 				// Diagnostic: "s1,s2,..." - per frame: size, offsets, opaque pixels and
@@ -1158,7 +1512,7 @@ Common::Error Ultima8Engine::runGame() {
 						      roof->getLocation().x, roof->getLocation().y, roof->getLocation().z);
 				}
 			}
-			if (getenv("U8_MINIMAP_TEST") && !_captureCastDone && now >= capStart + 300) { // show the minimap
+			if (getenv("U8_MINIMAP_TEST") && !_captureCastDone && now >= capStart + (getenv("U8_MINIMAP_AT") ? atoi(getenv("U8_MINIMAP_AT")) : 300)) { // show the minimap
 				_captureCastDone = true;
 				ensureMiniMapGump();
 				if (getenv("U8_MINIMAP_FULL")) // reveal the whole current map
@@ -1271,8 +1625,10 @@ Common::Error Ultima8Engine::runGame() {
 						_captureMovedAt = now;
 						debug("CAPTURE reset seg %d dir %d at %u", seg, (int)dir, now);
 					}
-					handleActionDown(ACTION_MOVE_RUN);
-					handleActionDown(ACTION_MOVE_FORWARD);
+					if (!getenv("U8_CAPTURE_NOMOVE")) {
+						handleActionDown(ACTION_MOVE_RUN);
+						handleActionDown(ACTION_MOVE_FORWARD);
+					}
 				}
 			}
 		}

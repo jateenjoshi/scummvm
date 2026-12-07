@@ -3166,9 +3166,34 @@ uint32 Item::I_ask(const uint8 *args, unsigned int /*argsize*/) {
 
 	if (!answers) return 0;
 
+	{
+		const UCProcess *ucp = dynamic_cast<UCProcess *>(Kernel::get_instance()->getRunningProcess());
+		for (unsigned int i = 0; i < answers->getSize(); ++i)
+			debug(1, "ASK (class %d) option %u: %s", ucp ? ucp->getClassId() : -1, i, UCMachine::get_instance()->getString(answers->getStringIndex(i)).c_str());
+	}
+
 	Actor *actor = getMainActor();
 	if (actor)
 		actor->closeBark();
+
+	// Dungeon (experimental): the Recall item's list of places also offers the
+	// cave dungeon, before "Nowhere" (AskGump handles picking it)
+	const UCProcess *asker = dynamic_cast<UCProcess *>(Kernel::get_instance()->getRunningProcess());
+	if (GAME_IS_U8 && asker && asker->getClassId() == AskGump::RECALL_CLASS &&
+	        Ultima8Engine::get_instance()->dungeonAvailable() && answers->getSize()) {
+		UCMachine *uc = UCMachine::get_instance();
+		const uint16 extra = uc->assignString(AskGump::DUNGEON_ANSWER);
+		UCList withDungeon(2);
+		for (unsigned int i = 0; i < answers->getSize(); ++i) {
+			if (i + 1 == answers->getSize())
+				withDungeon.appenduint16(extra);
+			withDungeon.appenduint16(answers->getStringIndex(i));
+		}
+		Gump *gump = new AskGump(1, &withDungeon);   // copies the strings
+		gump->InitGump(0);
+		uc->freeString(extra);
+		return gump->GetNotifyProcess()->getPid();
+	}
 
 	// Use AskGump
 	Gump *_gump = new AskGump(1, answers);

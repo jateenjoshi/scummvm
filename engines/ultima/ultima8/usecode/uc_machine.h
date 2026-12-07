@@ -61,6 +61,8 @@ public:
 	void freeList(uint16 l);
 
 	uint16 duplicateString(uint16 str);
+	// Add a string to the list (copies the string)
+	uint16 assignString(const char *str);
 
 	void usecodeStats() const;
 
@@ -104,8 +106,6 @@ private:
 	Common::HashMap<uint16, UCList *> _listHeap;
 	Common::HashMap<uint16, Common::String> _stringHeap;
 
-	// Add a string to the list (copies the string)
-	uint16 assignString(const char *str);
 	uint16 assignList(UCList *l);
 
 	idMan *_listIDs;

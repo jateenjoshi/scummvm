@@ -52,6 +52,27 @@ MiniMapGump::~MiniMapGump(void) {
 	for (auto &i : _minimaps) {
 		delete i._value;
 	}
+	for (auto &i : _levelMaps) {
+		delete i._value;
+	}
+}
+
+void MiniMapGump::switchLevel(uint32 mapNum, int from, int to) {
+	MiniMap *cur = _minimaps.getValOrDefault(mapNum, nullptr);
+	_minimaps.erase(mapNum);
+	if (cur) {
+		if (from > 0) {
+			delete _levelMaps.getValOrDefault(from, nullptr);
+			_levelMaps[from] = cur;
+		} else {
+			delete cur;
+		}
+	}
+	if (to > 0 && _levelMaps.contains(to)) {
+		_minimaps[mapNum] = _levelMaps[to];
+		_levelMaps.erase(to);
+	}
+	_ax = _ay = -1;   // record the new surroundings straight away
 }
 
 void MiniMapGump::run() {

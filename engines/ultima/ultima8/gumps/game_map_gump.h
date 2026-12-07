@@ -202,6 +202,9 @@ protected:
 	void paintCurrentSpell(RenderSurface *surf);
 	void paintAutomap(RenderSurface *surf);
 	static void mapCellBounds(int &x0, int &x1, int &y0, int &y1);
+public:
+	static void invalidateMapBounds();   // the map's contents changed (generated levels)
+protected:
 	void paintFogOfWar(RenderSurface *surf, int32 lerp_factor);
 	void paintHitFeedback(RenderSurface *surf, int32 lerp_factor);
 	bool headAnchor(const Actor *a, int32 lerp_factor, int32 &gx, int32 &top);
