@@ -57,6 +57,12 @@ MiniMapGump::~MiniMapGump(void) {
 	}
 }
 
+void MiniMapGump::clearLevels() {
+	for (auto &i : _levelMaps)
+		delete i._value;
+	_levelMaps.clear();
+}
+
 void MiniMapGump::switchLevel(uint32 mapNum, int from, int to) {
 	MiniMap *cur = _minimaps.getValOrDefault(mapNum, nullptr);
 	_minimaps.erase(mapNum);

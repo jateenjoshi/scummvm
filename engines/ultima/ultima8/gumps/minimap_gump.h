@@ -61,6 +61,8 @@ public:
 	//! A generated level replaces mapNum's contents: keep the explored area of
 	//! level 'from' (0: discard it) and bring back level 'to's (0 or unseen: blank).
 	void switchLevel(uint32 mapNum, int from, int to);
+	//! Forget the kept levels (a new set of generated levels)
+	void clearLevels();
 	bool dump(const Common::Path &filename) const;
 
 	void        PaintThis(RenderSurface *surf, int32 lerp_factor, bool scaled) override;

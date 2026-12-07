@@ -39,6 +39,7 @@ namespace Ultima8 {
 
 class Debugger;
 class Item;
+struct CaveLevel;
 class Kernel;
 class UCMachine;
 class Game;
@@ -147,7 +148,8 @@ private:
 	int _captureTeleported = 0;
 	bool _captureGenDone = false;
 	bool _captureUseDone = false;
-	bool _captureWalkDone = false;
+	int _captureWalks = 0;
+	bool _captureKillDone = false;
 	uint32 _genAt = 0;
 	// Generated level (experimental): its map and monster eggs
 	struct GenEgg {
@@ -155,6 +157,7 @@ private:
 		uint16 _monster = 0;  // hatched monster, 0 = none (armed)
 		uint32 _shape = 0;
 		bool _spent = false;  // its monster was killed
+		uint16 _index = 0xFFFF;  // its place among the level's eggs (0xFFFF: unknown)
 	};
 	Common::Array<GenEgg> _genEggs;
 	int _genMap = -1;
@@ -174,6 +177,8 @@ private:
 	bool _genRecallPending = false;
 	uint32 _genArrivedAt = 0;
 	int _genPortalNear = -1;         // the cave mouth the Avatar was last told about        // when the Avatar last changed level  // "Cave Dungeon" picked in the Recall item's list
+	uint32 _genTripSeed = 0;         // this trip into the dungeon: its levels' layouts
+	Common::HashMap<uint32, bool> _genSpentEggs;   // (depth << 16 | egg index) killed this trip
 	int _genReturnMap = -1;          // where the Recall was used (level 1's way up)
 	Point3 _genReturn;
 	uint32 _captureLastMapLog = 0;
@@ -510,6 +515,8 @@ public:
 	bool castCurrentSpell(uint16 target);
 	void ensureMiniMapGump();
 	bool loadGeneratedLevel(const char *spec, bool wipe = false);
+	bool buildGeneratedLevel(int map, const CaveLevel &level, bool wipe, int depth);
+	void startDungeonTrip();
 	void runGenSpawner();
 	void runGenPortals();
 	bool dungeonAvailable() const;   // the Recall item can offer the cave dungeon
